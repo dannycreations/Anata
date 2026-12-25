@@ -1,0 +1,259 @@
+using Anata.Config;
+using Anata.Workflow;
+using Xunit;
+
+namespace Anata.Tests;
+
+public sealed class WorkflowTests
+{
+    [Fact]
+    public void MatchRule_SelectsLowestPriorityRegardlessOfRegistrationOrder()
+    {
+        using var harness = new WorkflowTestHarness();
+        harness.Engine.Register(
+            new ScreenRule(
+                "Village",
+                WorkflowPriority.Village,
+                _ => true,
+                (_, _) => Task.FromResult(0)
+            )
+        );
+        harness.Engine.Register(
+            new ScreenRule("Modal", WorkflowPriority.Modal, _ => true, (_, _) => Task.FromResult(0))
+        );
+        harness.Engine.Register(
+            new ScreenRule("Fatal", WorkflowPriority.Fatal, _ => true, (_, _) => Task.FromResult(0))
+        );
+
+        var matched = harness.Engine.MatchRule(harness.Context);
+
+        Assert.NotNull(matched);
+        Assert.Equal("Fatal", matched.Name);
+    }
+
+    [Fact]
+    public void MatchRule_PreservesRegistrationOrderWithinSamePriority()
+    {
+        using var harness = new WorkflowTestHarness();
+        harness.Engine.Register(
+            new ScreenRule("First", WorkflowPriority.Modal, _ => true, (_, _) => Task.FromResult(0))
+        );
+        harness.Engine.Register(
+            new ScreenRule(
+                "Second",
+                WorkflowPriority.Modal,
+                _ => true,
+                (_, _) => Task.FromResult(0)
+            )
+        );
+
+        var matched = harness.Engine.MatchRule(harness.Context);
+
+        Assert.NotNull(matched);
+        Assert.Equal("First", matched.Name);
+    }
+
+    [Fact]
+    public async Task StepAsync_WhenNoRuleMatches_ReturnsNullAndDefaultPollDelay()
+    {
+        using var harness = new WorkflowTestHarness();
+        harness.Engine.Register(
+            new ScreenRule(
+                "Never",
+                WorkflowPriority.Modal,
+                _ => false,
+                (_, _) => Task.FromResult(0)
+            )
+        );
+
+        var (matched, delayMs) = await harness.StepAsync();
+
+        Assert.Null(matched);
+        Assert.Equal(WorkflowEngine.PollMs, delayMs);
+        Assert.Equal(1, harness.CaptureCount);
+    }
+
+    [Fact]
+    public void ResetCycleState_AndResetAllForRestart_InvokeScopedResets()
+    {
+        using var harness = new WorkflowTestHarness();
+        var cycleResets = 0;
+        var restartResets = 0;
+        harness.Engine.RegisterCycleReset(() => cycleResets++);
+        harness.Engine.RegisterRestartReset(() => restartResets++);
+
+        harness.Context.BattleEntered = true;
+        harness.Context.SurrenderRequested = true;
+        harness.Context.PendingReturnHomeConfirm = true;
+        harness.Context.AwaitingMainScreenAfterEndBattle = true;
+
+        harness.Engine.ResetCycleState();
+        Assert.Equal(1, cycleResets);
+        Assert.Equal(0, restartResets);
+        Assert.True(harness.Context.BattleEntered);
+
+        harness.Engine.ResetAllForRestart(harness.Context);
+        Assert.Equal(2, cycleResets);
+        Assert.Equal(1, restartResets);
+        Assert.False(harness.Context.BattleEntered);
+        Assert.False(harness.Context.SurrenderRequested);
+        Assert.False(harness.Context.PendingReturnHomeConfirm);
+        Assert.False(harness.Context.AwaitingMainScreenAfterEndBattle);
+    }
+
+    [Fact]
+    public async Task RunLoopAsync_ResetsStateOnRestartFlagAndStopsWhenDone()
+    {
+        using var harness = new WorkflowTestHarness();
+        var restartResets = 0;
+        var steps = 0;
+        harness.Engine.RegisterRestartReset(() => restartResets++);
+        harness.Engine.Register(
+            new ScreenRule(
+                "Tick",
+                WorkflowPriority.Village,
+                _ => true,
+                (_, _) => Task.FromResult(0)
+            )
+        );
+        harness.State.Restart = true;
+
+        await harness.Engine.RunLoopAsync(
+            harness.Context,
+            () => steps >= 2,
+            _ => steps++,
+            CancellationToken.None
+        );
+
+        Assert.Equal(1, restartResets);
+        Assert.False(harness.State.Restart);
+        Assert.Equal(2, steps);
+    }
+
+    [Fact]
+    public async Task RunLoopAsync_SixConsecutiveModalTicks_TriggersRestartReset()
+    {
+        using var harness = new WorkflowTestHarness();
+        var restartResets = 0;
+        var ticks = 0;
+        harness.Engine.RegisterRestartReset(() => restartResets++);
+        harness.Engine.Register(
+            new ScreenRule(
+                "ModalLoop",
+                WorkflowPriority.Modal,
+                _ => true,
+                (_, _) => Task.FromResult(0)
+            )
+        );
+
+        await harness.Engine.RunLoopAsync(
+            harness.Context,
+            () => restartResets > 0 || ticks >= 10,
+            _ => ticks++,
+            CancellationToken.None
+        );
+
+        Assert.Equal(6, ticks);
+        Assert.Equal(1, restartResets);
+    }
+
+    [Fact]
+    public async Task RunLoopAsync_ConsecutiveChestTicks_DoNotTriggerModalBudgetRestart()
+    {
+        using var harness = new WorkflowTestHarness();
+        var restartResets = 0;
+        var ticks = 0;
+        harness.Engine.RegisterRestartReset(() => restartResets++);
+        harness.Engine.Register(
+            new ScreenRule(
+                "ChestTick",
+                WorkflowPriority.Chest,
+                _ => true,
+                (_, _) => Task.FromResult(0)
+            )
+        );
+
+        await harness.Engine.RunLoopAsync(
+            harness.Context,
+            () => ticks >= 8,
+            _ => ticks++,
+            CancellationToken.None
+        );
+
+        Assert.Equal(8, ticks);
+        Assert.Equal(0, restartResets);
+    }
+
+    [Fact]
+    public void CompleteCycle_HonorsRunOnceAndRestartFlags()
+    {
+        var returnedHomeCalls = 0;
+        using var harness = new WorkflowTestHarness(runOnce: true, onCycleReturnedHome: () =>
+            returnedHomeCalls++
+        );
+
+        harness.Context.State.Restart = true;
+        harness.Context.CompleteCycle(returnedHome: false);
+        Assert.Equal(1, harness.Context.CompletedCycles);
+        Assert.Equal(0, returnedHomeCalls);
+        Assert.False(harness.Context.SessionComplete);
+
+        harness.Context.State.Restart = false;
+        harness.Context.CompleteCycle(returnedHome: true);
+        Assert.Equal(2, harness.Context.CompletedCycles);
+        Assert.Equal(1, returnedHomeCalls);
+        Assert.True(harness.Context.SessionComplete);
+    }
+
+    [Fact]
+    public void AttackPhase_RespectsPauseAdjustmentAndPrepareTimeout()
+    {
+        var phase = new AttackPhase(prepareTimeoutMs: 0, battleTimeoutMs: 10_000);
+        phase.EnsurePrepareTimerStarted(pausedMs: 0);
+
+        Assert.True(phase.HasTimedOut(pausedMs: 0));
+        Assert.True(phase.PrepareTimedOut);
+        phase.EnsureBattleTimerStarted(pausedMs: 0);
+        Assert.False(phase.IsBattleTimerStarted);
+
+        var battlePhase = new AttackPhase(prepareTimeoutMs: 5000, battleTimeoutMs: 10);
+        battlePhase.EnsureBattleTimerStarted(pausedMs: 100);
+        Thread.Sleep(25);
+        Assert.False(battlePhase.HasTimedOut(pausedMs: 500));
+        Assert.True(battlePhase.HasTimedOut(pausedMs: 100));
+        Assert.True(battlePhase.BattleTimedOut);
+    }
+
+    [Fact]
+    public void FormatAttackBarSummary_FormatsPagesAndSkipsEmptySlots()
+    {
+        Assert.Equal("empty", WorkflowEngine.FormatAttackBarSummary([]));
+        Assert.Equal(
+            "empty",
+            WorkflowEngine.FormatAttackBarSummary([("Valk", 0, 0), ("Arch", -1, 1)])
+        );
+        Assert.Equal(
+            "10x Valk, 4x Arch (p2)",
+            WorkflowEngine.FormatAttackBarSummary([("Valk", 10, 0), ("King", 0, 0), ("Arch", 4, 1)])
+        );
+    }
+
+    [Theory]
+    [InlineData(new bool[0], false, false)]
+    [InlineData(new[] { true }, true, false)]
+    [InlineData(new[] { false, true }, false, true)]
+    [InlineData(new[] { true, true }, true, true)]
+    public void WorkflowContext_ReadsAttackTypeFlagsSafely(
+        bool[] attackTypes,
+        bool expectedDead,
+        bool expectedLive
+    )
+    {
+        using var harness = new WorkflowTestHarness(
+            config: new AppConfig { AttackTypeEnable = attackTypes }
+        );
+
+        Assert.Equal(expectedDead, harness.Context.DeadBaseActive);
+        Assert.Equal(expectedLive, harness.Context.LiveBaseActive);
+    }
+}

@@ -1,0 +1,694 @@
+using System.Buffers.Binary;
+using System.Diagnostics;
+using System.Diagnostics.CodeAnalysis;
+using Anata.Core;
+
+namespace Anata.Android;
+
+internal sealed class DeviceOfflineException(string message)
+    : InvalidOperationException(message) { }
+
+internal sealed partial class AdbDevice : IDisposable
+{
+    private const string ScreencapLoopCommand = "while IFS= read -r _; do screencap; done";
+
+    private const int ScreencapHeaderBytes = 16;
+
+    private const int MaxScreencapDimension = 4096;
+
+    private const long MaxScreencapFrameBytes = 64L * 1024 * 1024;
+
+    private static readonly TimeSpan CaptureTimeout = TimeSpan.FromSeconds(30);
+
+    private static readonly TimeSpan CommandTimeout = TimeSpan.FromSeconds(30);
+
+    private static readonly byte[] ScreencapTrigger = [10];
+
+    private readonly string _adbPath;
+
+    private readonly string _serial;
+
+    private readonly Logger? _logger;
+
+    private readonly SemaphoreSlim _captureGate = new(1, 1);
+
+    private readonly CancellationTokenSource _disposeCts = new();
+
+    private readonly byte[] _screencapHeaderBuffer = new byte[ScreencapHeaderBytes];
+
+    private byte[]? _screencapReadBuffer;
+
+    private byte[]? _screencapRawBuffer;
+
+    private Process? _screencapProcess;
+
+    private Stream? _screencapStdin;
+
+    private Stream? _screencapStdout;
+
+    private bool? _supportsBinaryShell;
+
+    private bool _screencapRawMode;
+
+    private int _screencapReadPosition;
+
+    private int _screencapReadLength;
+
+    private bool _screencapPendingCarriageReturn;
+
+    private int _disposed;
+
+    private bool IsDisposed => Volatile.Read(ref _disposed) != 0;
+
+    public AdbDevice(string adbPath, string serial, Logger? logger = null)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(adbPath);
+        ArgumentException.ThrowIfNullOrWhiteSpace(serial);
+
+        _adbPath = adbPath;
+        _serial = serial;
+        _logger = logger;
+    }
+
+    public async Task StartServerAsync(CancellationToken cancellationToken = default)
+    {
+        _logger?.Debug($"Starting adb server exe='{_adbPath}'");
+        var result = await RunRawAsync(["start-server"], cancellationToken).ConfigureAwait(false);
+        if (result.ExitCode != 0)
+        {
+            _logger?.Warn(
+                $"adb start-server failed serial={_serial} exit={result.ExitCode} stderr='{result.Stderr.Trim()}'; continuing"
+            );
+        }
+    }
+
+    public async Task ConnectAsync(CancellationToken cancellationToken = default)
+    {
+        _logger?.Debug($"Connecting adb device serial={_serial}");
+        var result = await RunRawAsync(["connect", _serial], cancellationToken)
+            .ConfigureAwait(false);
+        var stdout = result.Stdout.Trim();
+        var stderr = result.Stderr.Trim();
+        if (result.ExitCode != 0)
+        {
+            _logger?.Warn(
+                $"adb connect failed serial={_serial} exit={result.ExitCode} output='{(stderr.Length > 0 ? stderr : stdout)}'"
+            );
+        }
+        else if (stdout.Length > 0)
+        {
+            _logger?.Debug($"adb connect response serial={_serial} stdout='{stdout}'");
+        }
+    }
+
+    public async Task<bool> IsConnectedAsync(CancellationToken cancellationToken = default)
+    {
+        var result = await RunAsync(
+                DeviceArguments("get-state"),
+                throwOnNonZeroExit: false,
+                cancellationToken
+            )
+            .ConfigureAwait(false);
+
+        return result.Trim().Equals("device", StringComparison.OrdinalIgnoreCase);
+    }
+
+    public async Task<string> ShellAsync(
+        string command,
+        CancellationToken cancellationToken = default
+    )
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(command);
+
+        var result = await RunAsync(
+                DeviceArguments("shell", command),
+                throwOnNonZeroExit: false,
+                cancellationToken
+            )
+            .ConfigureAwait(false);
+
+        return result.TrimEnd('\r', '\n');
+    }
+
+    public Task StopGameAsync(CancellationToken cancellationToken = default)
+    {
+        _logger?.Debug($"Force-stopping pkg={AndroidConstants.GamePackage} serial={_serial}");
+        return ShellAsync($"am force-stop {AndroidConstants.GamePackage}", cancellationToken);
+    }
+
+    public async Task<bool> LaunchGameAsync(CancellationToken cancellationToken = default)
+    {
+        var arguments = DeviceArguments(
+            "shell",
+            $"am start -W -n {AndroidConstants.GamePackage}/{AndroidConstants.GameActivity}"
+        );
+        var result = await RunRawAsync(arguments, cancellationToken).ConfigureAwait(false);
+        if (result.ExitCode != 0)
+        {
+            ThrowIfOffline(arguments, result.ExitCode, result.Stderr);
+            var detail = result.Stderr.Trim();
+            if (detail.Length == 0)
+            {
+                detail = result.Stdout.Trim();
+            }
+            _logger?.Warn(
+                $"Game launch command failed pkg={AndroidConstants.GamePackage} serial={_serial} exit={result.ExitCode} output='{detail}'"
+            );
+            return false;
+        }
+
+        if (HasLaunchError(result.Stdout) || HasLaunchError(result.Stderr))
+        {
+            _logger?.Warn(
+                $"Game launch reported error pkg={AndroidConstants.GamePackage} serial={_serial} stdout='{result.Stdout.Trim()}' stderr='{result.Stderr.Trim()}'"
+            );
+            return false;
+        }
+
+        _logger?.Debug(
+            $"Game launch succeeded pkg={AndroidConstants.GamePackage} serial={_serial} stdout='{result.Stdout.Trim()}'"
+        );
+        return true;
+    }
+
+    public async Task<bool> IsGameRunningAsync(CancellationToken cancellationToken = default)
+    {
+        var output = await ShellAsync($"pidof {AndroidConstants.GamePackage}", cancellationToken)
+            .ConfigureAwait(false);
+        return !string.IsNullOrWhiteSpace(output)
+            && !output.Contains("not found", StringComparison.OrdinalIgnoreCase)
+            && !output.Contains("no such process", StringComparison.OrdinalIgnoreCase);
+    }
+
+    public Task<ImageFrame> CaptureAsync(CancellationToken cancellationToken = default) =>
+        RunGatedAsync(
+            _captureGate,
+            async linkedToken =>
+            {
+                for (var attempt = 0; ; attempt++)
+                {
+                    using var timeoutCts = CancellationTokenSource.CreateLinkedTokenSource(
+                        linkedToken
+                    );
+                    timeoutCts.CancelAfter(CaptureTimeout);
+                    try
+                    {
+                        return await CaptureStreamingFrameAsync(timeoutCts.Token)
+                            .ConfigureAwait(false);
+                    }
+                    catch (Exception ex)
+                        when (ex
+                                is IOException
+                                    or InvalidDataException
+                                    or OperationCanceledException
+                        )
+                    {
+                        var wasRawMode = _screencapRawMode;
+                        StopScreencapProcess();
+                        linkedToken.ThrowIfCancellationRequested();
+
+                        var timedOut = timeoutCts.IsCancellationRequested;
+                        if (attempt >= 1)
+                        {
+                            throw new DeviceOfflineException(
+                                timedOut
+                                    ? $"Persistent screencap timed out twice serial={_serial} limit={CaptureTimeout.TotalSeconds:0}s binarySafe={wasRawMode}."
+                                    : $"Persistent screencap failed twice serial={_serial} binarySafe={wasRawMode} err='{ex.GetType().Name}: {ex.Message}'."
+                            );
+                        }
+
+                        _logger?.Warn(
+                            timedOut
+                                ? $"Screencap stream timed out serial={_serial} limit={CaptureTimeout.TotalSeconds:0}s binarySafe={wasRawMode}; restarting stream, waiting 1000ms, and reconnecting"
+                                : $"Screencap stream failed serial={_serial} binarySafe={wasRawMode} err='{ex.GetType().Name}: {ex.Message}'; restarting stream, waiting 1000ms, and reconnecting"
+                        );
+                        await Vision.DelayAsync(1000, linkedToken).ConfigureAwait(false);
+                        await ConnectAsync(linkedToken).ConfigureAwait(false);
+                    }
+                }
+            },
+            cancellationToken
+        );
+
+    public async Task ResetAsync(CancellationToken cancellationToken = default)
+    {
+        _logger?.Debug($"Resetting persistent adb streams (screencap, minitouch) serial={_serial}");
+        await RunGatedAsync(
+                _captureGate,
+                _ =>
+                {
+                    StopScreencapProcess();
+                    _supportsBinaryShell = null;
+                    return Task.FromResult(true);
+                },
+                cancellationToken
+            )
+            .ConfigureAwait(false);
+        await RunGatedAsync(
+                _tapGate,
+                _ =>
+                {
+                    StopMinitouchProcess();
+                    _minitouchBinaryReady = null;
+                    return Task.FromResult(true);
+                },
+                cancellationToken
+            )
+            .ConfigureAwait(false);
+    }
+
+    private async Task<T> RunGatedAsync<T>(
+        SemaphoreSlim gate,
+        Func<CancellationToken, Task<T>> action,
+        CancellationToken cancellationToken
+    )
+    {
+        ObjectDisposedException.ThrowIf(IsDisposed, this);
+
+        using var linkedCts = LinkDisposeToken(cancellationToken);
+        var linkedToken = linkedCts.Token;
+        try
+        {
+            // Dispose() may dispose the semaphore between LinkDisposeToken and WaitAsync;
+            // translate only the gate wait so unrelated errors inside action are not masked.
+            try
+            {
+                await gate.WaitAsync(linkedToken).ConfigureAwait(false);
+            }
+            catch (ObjectDisposedException) when (IsDisposed)
+            {
+                throw new ObjectDisposedException(nameof(AdbDevice));
+            }
+
+            try
+            {
+                ObjectDisposedException.ThrowIf(IsDisposed, this);
+                return await action(linkedToken).ConfigureAwait(false);
+            }
+            finally
+            {
+                gate.Release();
+            }
+        }
+        catch (OperationCanceledException)
+            when (IsDisposed && !cancellationToken.IsCancellationRequested)
+        {
+            throw new ObjectDisposedException(nameof(AdbDevice));
+        }
+    }
+
+    private CancellationTokenSource LinkDisposeToken(CancellationToken cancellationToken)
+    {
+        try
+        {
+            return CancellationTokenSource.CreateLinkedTokenSource(
+                cancellationToken,
+                _disposeCts.Token
+            );
+        }
+        catch (ObjectDisposedException)
+        {
+            throw new ObjectDisposedException(nameof(AdbDevice));
+        }
+    }
+
+    private async Task<ImageFrame> CaptureStreamingFrameAsync(CancellationToken cancellationToken)
+    {
+        var process = await EnsureScreencapProcessAsync(cancellationToken).ConfigureAwait(false);
+        using var cancelRegistration = cancellationToken.Register(
+            static state => ProcessRunner.KillProcess((Process)state!),
+            process
+        );
+        await _screencapStdin!
+            .WriteAsync(ScreencapTrigger, cancellationToken)
+            .ConfigureAwait(false);
+        await _screencapStdin.FlushAsync(cancellationToken).ConfigureAwait(false);
+
+        // Raw screencap frame: 16-byte little-endian header (width, height, format, colorspace),
+        // followed immediately by width * height * 4 RGBA bytes.
+        var header = _screencapHeaderBuffer;
+        await ReadFrameBytesAsync(header, cancellationToken).ConfigureAwait(false);
+        var width = BinaryPrimitives.ReadInt32LittleEndian(header.AsSpan(0, 4));
+        var height = BinaryPrimitives.ReadInt32LittleEndian(header.AsSpan(4, 4));
+        var frameBytes = (long)width * height * 4;
+        if (
+            width <= 0
+            || height <= 0
+            || width > MaxScreencapDimension
+            || height > MaxScreencapDimension
+            || frameBytes > MaxScreencapFrameBytes
+        )
+        {
+            var format = BinaryPrimitives.ReadInt32LittleEndian(header.AsSpan(8, 4));
+            var colorspace = BinaryPrimitives.ReadInt32LittleEndian(header.AsSpan(12, 4));
+            throw new InvalidDataException(
+                $"Persistent screencap returned invalid dimensions {width}x{height} format={format} colorspace={colorspace} headerHex={Convert.ToHexString(header)}."
+            );
+        }
+
+        var pixels = new byte[frameBytes];
+        await ReadFrameBytesAsync(pixels, cancellationToken).ConfigureAwait(false);
+        return new ImageFrame(pixels, width, height);
+    }
+
+    private async Task<Process> EnsureScreencapProcessAsync(CancellationToken cancellationToken)
+    {
+        if (_screencapProcess is { HasExited: false } && _screencapStdout is not null)
+        {
+            return _screencapProcess;
+        }
+
+        StopScreencapProcess();
+        var rawMode = await SupportsBinaryShellAsync(cancellationToken).ConfigureAwait(false);
+        var arguments = rawMode
+            ? DeviceArguments("shell", "-T", ScreencapLoopCommand)
+            : DeviceArguments("shell", ScreencapLoopCommand);
+
+        if (!TryStartPersistentProcess(arguments, out var process))
+        {
+            throw new InvalidOperationException(
+                $"Failed to start adb executable '{_adbPath}' for persistent screencap serial={_serial} args='{string.Join(' ', arguments)}'."
+            );
+        }
+
+        if (!rawMode)
+        {
+            _screencapReadBuffer ??= new byte[81920];
+            _screencapRawBuffer ??= new byte[81920];
+        }
+
+        _screencapRawMode = rawMode;
+        _screencapProcess = process;
+        _screencapStdin = process.StandardInput.BaseStream;
+        _screencapStdout = process.StandardOutput.BaseStream;
+        _logger?.Debug(
+            $"Started persistent screencap serial={_serial} pid={process.Id} binarySafe={rawMode} args='{string.Join(' ', arguments)}'"
+        );
+        return process;
+    }
+
+    private async Task<bool> SupportsBinaryShellAsync(CancellationToken cancellationToken)
+    {
+        if (_supportsBinaryShell is { } cached)
+        {
+            return cached;
+        }
+
+        var result = await RunRawAsync(
+                DeviceArguments("shell", "-T", "printf 'a\\nb'"),
+                cancellationToken
+            )
+            .ConfigureAwait(false);
+        // Do not cache transient command failures (e.g. device offline during restart).
+        if (result.ExitCode != 0)
+        {
+            _logger?.Warn(
+                $"Binary-safe shell probe failed serial={_serial} exit={result.ExitCode} stderr='{result.Stderr.Trim()}'; using CRLF decoding without caching result"
+            );
+            return false;
+        }
+
+        var supported = result.Stdout == "a\nb";
+        _supportsBinaryShell = supported;
+        _logger?.Debug(
+            $"Binary-safe shell probe serial={_serial} binarySafe={supported} stdoutLen={result.Stdout.Length} hasCrLf={result.Stdout.Contains("\r\n", StringComparison.Ordinal)}"
+        );
+        return supported;
+    }
+
+    public void Dispose()
+    {
+        if (Interlocked.Exchange(ref _disposed, 1) != 0)
+        {
+            return;
+        }
+
+        _disposeCts.Cancel();
+        try
+        {
+            StopAfterDrain(_captureGate, StopScreencapProcess);
+        }
+        finally
+        {
+            _captureGate.Dispose();
+        }
+
+        try
+        {
+            StopAfterDrain(_tapGate, StopMinitouchProcess);
+        }
+        finally
+        {
+            _tapGate.Dispose();
+            _disposeCts.Dispose();
+        }
+    }
+
+    private static void StopAfterDrain(SemaphoreSlim gate, Action stop)
+    {
+        gate.Wait();
+        stop();
+    }
+
+    private bool TryStartPersistentProcess(
+        string[] arguments,
+        [NotNullWhen(true)] out Process? process
+    )
+    {
+        if (!ProcessRunner.TryStartPersistent(_adbPath, arguments, out process))
+        {
+            return false;
+        }
+
+        DrainStream(process.StandardError.BaseStream);
+        return true;
+    }
+
+    private static void DrainStream(Stream stream) =>
+        stream
+            .CopyToAsync(Stream.Null, CancellationToken.None)
+            .ContinueWith(
+                static task => _ = task.Exception,
+                CancellationToken.None,
+                TaskContinuationOptions.OnlyOnFaulted,
+                TaskScheduler.Default
+            );
+
+    private static void StopProcess(ref Process? field)
+    {
+        var process = field;
+        if (process is null)
+        {
+            return;
+        }
+
+        field = null;
+        ProcessRunner.KillProcess(process);
+        process.Dispose();
+    }
+
+    private void StopScreencapProcess()
+    {
+        _screencapRawMode = false;
+        _screencapReadPosition = 0;
+        _screencapReadLength = 0;
+        _screencapPendingCarriageReturn = false;
+        _screencapStdin = null;
+        _screencapStdout = null;
+        StopProcess(ref _screencapProcess);
+    }
+
+    private ValueTask ReadFrameBytesAsync(
+        Memory<byte> destination,
+        CancellationToken cancellationToken
+    )
+    {
+        if (_screencapRawMode)
+        {
+            return _screencapStdout!.ReadExactlyAsync(destination, cancellationToken);
+        }
+
+        var available = _screencapReadLength - _screencapReadPosition;
+        if (available >= destination.Length)
+        {
+            _screencapReadBuffer
+                .AsSpan(_screencapReadPosition, destination.Length)
+                .CopyTo(destination.Span);
+            _screencapReadPosition += destination.Length;
+            return ValueTask.CompletedTask;
+        }
+
+        return new ValueTask(ReadScreencapExactlyAsync(destination, cancellationToken));
+    }
+
+    private async Task ReadScreencapExactlyAsync(
+        Memory<byte> destination,
+        CancellationToken cancellationToken
+    )
+    {
+        var readBuffer = _screencapReadBuffer!;
+        var written = 0;
+        while (written < destination.Length)
+        {
+            if (_screencapReadPosition >= _screencapReadLength)
+            {
+                await FillScreencapBufferAsync(cancellationToken).ConfigureAwait(false);
+            }
+            var available = _screencapReadLength - _screencapReadPosition;
+            var count = Math.Min(available, destination.Length - written);
+            readBuffer.AsSpan(_screencapReadPosition, count).CopyTo(destination.Span[written..]);
+            _screencapReadPosition += count;
+            written += count;
+        }
+    }
+
+    private async Task FillScreencapBufferAsync(CancellationToken cancellationToken)
+    {
+        // Fallback for devices without binary-clean `adb shell -T`:
+        // PTY translates LF to CRLF, so decode CRLF back to LF.
+        var readBuffer = _screencapReadBuffer!;
+        var rawBuffer = _screencapRawBuffer!;
+        while (true)
+        {
+            // Read one byte short: a carried-over CR can emit one extra decoded byte.
+            var rawRead = await _screencapStdout!
+                .ReadAsync(rawBuffer.AsMemory(0, readBuffer.Length - 1), cancellationToken)
+                .ConfigureAwait(false);
+            if (rawRead == 0)
+            {
+                throw new EndOfStreamException("Persistent screencap stream ended.");
+            }
+
+            var decoded = 0;
+            var offset = 0;
+            if (_screencapPendingCarriageReturn)
+            {
+                _screencapPendingCarriageReturn = false;
+                if (rawBuffer[0] == (byte)'\n')
+                {
+                    readBuffer[decoded++] = (byte)'\n';
+                    offset = 1;
+                }
+                else
+                {
+                    readBuffer[decoded++] = (byte)'\r';
+                }
+            }
+
+            while (offset < rawRead)
+            {
+                var remaining = rawBuffer.AsSpan(offset, rawRead - offset);
+                var crIndex = remaining.IndexOf((byte)'\r');
+                if (crIndex < 0)
+                {
+                    remaining.CopyTo(readBuffer.AsSpan(decoded));
+                    decoded += remaining.Length;
+                    break;
+                }
+
+                if (crIndex > 0)
+                {
+                    remaining[..crIndex].CopyTo(readBuffer.AsSpan(decoded));
+                    decoded += crIndex;
+                }
+
+                offset += crIndex + 1;
+                if (offset < rawRead)
+                {
+                    if (rawBuffer[offset] == (byte)'\n')
+                    {
+                        readBuffer[decoded++] = (byte)'\n';
+                        offset++;
+                    }
+                    else
+                    {
+                        readBuffer[decoded++] = (byte)'\r';
+                    }
+                }
+                else
+                {
+                    _screencapPendingCarriageReturn = true;
+                }
+            }
+
+            if (decoded > 0)
+            {
+                _screencapReadPosition = 0;
+                _screencapReadLength = decoded;
+                return;
+            }
+        }
+    }
+
+    private string[] DeviceArguments(params string[] command) => ["-s", _serial, .. command];
+
+    private static bool HasLaunchError(string output) =>
+        output.Contains("Error:", StringComparison.OrdinalIgnoreCase)
+        && output.Contains(AndroidConstants.GamePackage, StringComparison.OrdinalIgnoreCase);
+
+    private void ThrowIfOffline(string[] arguments, int exitCode, string stderr)
+    {
+        var error = stderr.Trim();
+        if (error.Contains("device offline", StringComparison.OrdinalIgnoreCase))
+        {
+            throw new DeviceOfflineException(FormatCommandFailure(arguments, exitCode, error));
+        }
+    }
+
+    private string FormatCommandFailure(string[] arguments, int exitCode, string error) =>
+        $"adb command '{string.Join(' ', arguments)}' serial={_serial} failed exit={exitCode}. stderr='{error}'";
+
+    private async Task<string> RunAsync(
+        string[] arguments,
+        bool throwOnNonZeroExit,
+        CancellationToken cancellationToken
+    )
+    {
+        var result = await RunRawAsync(arguments, cancellationToken).ConfigureAwait(false);
+        if (result.ExitCode != 0)
+        {
+            if (!throwOnNonZeroExit)
+            {
+                return string.Empty;
+            }
+
+            ThrowIfOffline(arguments, result.ExitCode, result.Stderr);
+            throw new InvalidOperationException(
+                FormatCommandFailure(arguments, result.ExitCode, result.Stderr.Trim())
+            );
+        }
+
+        return result.Stdout;
+    }
+
+    private async Task<(string Stdout, string Stderr, int ExitCode)> RunRawAsync(
+        string[] arguments,
+        CancellationToken cancellationToken
+    )
+    {
+        using var timeoutCts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+        timeoutCts.CancelAfter(CommandTimeout);
+        try
+        {
+            return await ProcessRunner
+                .RunCaptureAsync(_adbPath, arguments, timeoutCts.Token)
+                .ConfigureAwait(false);
+        }
+        catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
+        {
+            throw new DeviceOfflineException(
+                $"adb command '{string.Join(' ', arguments)}' timed out after {CommandTimeout.TotalSeconds:0}s serial={_serial}."
+            );
+        }
+        catch (Exception ex)
+            when (ex is not OperationCanceledException and not InvalidOperationException)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+
+            throw new InvalidOperationException(
+                $"Failed to run adb executable '{_adbPath}' serial={_serial} args='{string.Join(' ', arguments)}'.",
+                ex
+            );
+        }
+    }
+}

@@ -1,0 +1,169 @@
+using System.ComponentModel;
+using Anata.Gui.Profile;
+using Anata.Gui.Theme;
+
+namespace Anata.Gui.Log;
+
+internal sealed class LogView : TabPage
+{
+    private const int AppendMaxLength = 900_000;
+    private const int AppendTrimLength = 200_000;
+    private const int AutoScrollBottomMarginLines = 2;
+
+    private readonly Container _components = new();
+    private readonly ToolTip _tips;
+    private readonly LogController _controller;
+    private readonly ComboBox _filterBox;
+    private readonly TextBox _logBox;
+
+    public LogView(Func<string?> getSelectedProfile)
+        : base("Log")
+    {
+        _controller = new LogController(getSelectedProfile, AppendToView, SetLinesView, ClearView);
+        _tips = new ToolTip(_components);
+        BackColor = ClassicTheme.Face;
+
+        var toolbar = new Panel
+        {
+            Dock = DockStyle.Top,
+            Height = 36,
+            BackColor = ClassicTheme.SubtleSurface,
+        };
+        ClassicTheme.AddHorizontalBorder(toolbar, bottom: true);
+
+        var toolbarLayout = new TableLayoutPanel
+        {
+            Dock = DockStyle.Fill,
+            ColumnCount = 5,
+            RowCount = 1,
+            Padding = new Padding(8, 6, 8, 6),
+        };
+        toolbarLayout.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 110));
+        toolbarLayout.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 84));
+        toolbarLayout.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
+        toolbarLayout.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 48));
+        toolbarLayout.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 96));
+        toolbarLayout.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
+
+        Button openLogsButton = ClassicTheme.MakeButton(_tips, "Open Folder", width: 84);
+        openLogsButton.Dock = DockStyle.Fill;
+        openLogsButton.Margin = new Padding(0, 0, 6, 0);
+        openLogsButton.Click += (_, _) =>
+        {
+            if (!_controller.TryOpenLogFolder(out var error) && error.Length > 0)
+            {
+                MessageBox.Show(
+                    FindForm(),
+                    error,
+                    "Anata",
+                    MessageBoxButtons.OK,
+                    MessageBoxIcon.Error
+                );
+            }
+        };
+        toolbarLayout.Controls.Add(openLogsButton, 0, 0);
+
+        Button clearButton = ClassicTheme.MakeButton(
+            _tips,
+            "Clear View",
+            "Clear this log view only. The log file under the profile's Logs folder is not changed.",
+            84
+        );
+        clearButton.Dock = DockStyle.Fill;
+        clearButton.Margin = Padding.Empty;
+        clearButton.Click += (_, _) => _controller.ClearView();
+        toolbarLayout.Controls.Add(clearButton, 1, 0);
+
+        const string filterTip =
+            "Filter displayed log entries by level. This only affects this view; the log file is unchanged.";
+        Label filterLabel = ClassicTheme.MakeLabel(_tips, "Filter:", filterTip);
+        filterLabel.AutoSize = false;
+        filterLabel.Dock = DockStyle.Fill;
+        filterLabel.TextAlign = ContentAlignment.MiddleRight;
+        filterLabel.Margin = new Padding(0, 0, 6, 0);
+        toolbarLayout.Controls.Add(filterLabel, 3, 0);
+
+        _filterBox = new ComboBox
+        {
+            DropDownStyle = ComboBoxStyle.DropDownList,
+            Font = ClassicTheme.UiFont,
+            Dock = DockStyle.Fill,
+            Margin = new Padding(0, 1, 0, 0),
+            TabStop = false,
+        };
+        _filterBox.Items.AddRange(LogFilter.Options);
+        _filterBox.SelectedIndex = 0;
+        _tips.SetToolTip(_filterBox, filterTip);
+        _filterBox.SelectedIndexChanged += (_, _) =>
+            _controller.SetLevel(LogFilter.Parse(_filterBox.SelectedItem as string));
+        toolbarLayout.Controls.Add(_filterBox, 4, 0);
+        toolbar.Controls.Add(toolbarLayout);
+
+        var logHost = new Panel
+        {
+            Dock = DockStyle.Fill,
+            BackColor = ClassicTheme.Face,
+            Padding = new Padding(8),
+        };
+        _logBox = ClassicTheme.MakeLogBox();
+        _logBox.Dock = DockStyle.Fill;
+        _logBox.HandleCreated += (_, _) =>
+        {
+            if (_logBox.TextLength > 0)
+            {
+                BeginInvoke(() =>
+                {
+                    if (!_logBox.IsDisposed && _logBox.IsHandleCreated && _logBox.TextLength > 0)
+                    {
+                        ClassicTheme.ScrollLogToBottom(_logBox);
+                    }
+                });
+            }
+        };
+        logHost.Controls.Add(_logBox);
+
+        // Add Fill before Top so WinForms docks the toolbar first.
+        Controls.Add(logHost);
+        Controls.Add(toolbar);
+    }
+
+    public void ShowFor(ProfileSession? session) => _controller.ShowFor(session);
+
+    public void AppendWarnings(IEnumerable<string> warnings) =>
+        _controller.AppendWarnings(warnings);
+
+    public void Detach() => _controller.Detach();
+
+    private void AppendToView(string line) =>
+        ClassicTheme.RunOnUiThread(this, () =>
+            ClassicTheme.AppendLogLine(
+                _logBox,
+                line,
+                maxLength: AppendMaxLength,
+                trimLength: AppendTrimLength,
+                scroll: ClassicTheme.IsScrolledToBottom(_logBox, AutoScrollBottomMarginLines)
+            )
+        );
+
+    private void SetLinesView(IReadOnlyList<string> lines)
+    {
+        var text =
+            lines.Count > 0
+                ? string.Join(Environment.NewLine, lines) + Environment.NewLine
+                : string.Empty;
+        ClassicTheme.SetLogText(_logBox, text, scrollToBottom: lines.Count > 0);
+    }
+
+    private void ClearView() => ClassicTheme.RunOnUiThread(this, _logBox.Clear);
+
+    protected override void Dispose(bool disposing)
+    {
+        if (disposing)
+        {
+            _controller.Detach();
+            _components.Dispose();
+        }
+
+        base.Dispose(disposing);
+    }
+}

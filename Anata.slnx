@@ -1,0 +1,4 @@
+<Solution>
+  <Project Path="src/Anata.csproj" />
+  <Project Path="tests/Anata.Tests.csproj" />
+</Solution>

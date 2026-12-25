@@ -1,0 +1,94 @@
+{
+  "BattleAttack": [
+    {
+      "Image": "1795932037353",
+      "Field": "gold",
+      "Value": 1685666
+    },
+    {
+      "Image": "1795932037353",
+      "Field": "elixir",
+      "Value": 1872318
+    },
+    {
+      "Image": "1795932037353",
+      "Field": "dark",
+      "Value": 13462
+    },
+    {
+      "Image": "1795933102661",
+      "Field": "gold",
+      "Value": 1041984
+    },
+    {
+      "Image": "1795933102661",
+      "Field": "elixir",
+      "Value": 1091418
+    },
+    {
+      "Image": "1795933102661",
+      "Field": "dark",
+      "Value": 12343
+    },
+    {
+      "Image": "1795933601539",
+      "Field": "gold",
+      "Value": 1684301
+    },
+    {
+      "Image": "1795933601539",
+      "Field": "elixir",
+      "Value": 214417
+    },
+    {
+      "Image": "1795933601539",
+      "Field": "dark",
+      "Value": 10890
+    },
+    {
+      "Image": "1795979964985",
+      "Field": "gold",
+      "Value": 2601068
+    },
+    {
+      "Image": "1795979964985",
+      "Field": "elixir",
+      "Value": 2250054
+    },
+    {
+      "Image": "1795979964985",
+      "Field": "dark",
+      "Value": 16048
+    },
+    {
+      "Image": "1795983497888",
+      "Field": "gold",
+      "Value": 0
+    },
+    {
+      "Image": "1795983497888",
+      "Field": "elixir",
+      "Value": 0
+    },
+    {
+      "Image": "1795983497888",
+      "Field": "dark",
+      "Value": 0
+    },
+    {
+      "Image": "1796032009549",
+      "Field": "gold",
+      "Value": 4556412
+    },
+    {
+      "Image": "1796032009549",
+      "Field": "elixir",
+      "Value": 5270511
+    },
+    {
+      "Image": "1796032009549",
+      "Field": "dark",
+      "Value": 29646
+    }
+  ]
+}

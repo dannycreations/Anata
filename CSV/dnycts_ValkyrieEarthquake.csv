@@ -1,0 +1,74 @@
+NOTE  |Author: dnycts
+NOTE  |Attack: ValkyrieEarthquake (TH11-TH18)
+      |                                                                                                                                                                       |
+      |TROOPNAME__|FLEXIBLE___|TH06_______|TH07_______|TH08_______|TH09_______|TH10_______|TH11_______|TH12_______|TH13_______|TH14_______|TH15/16____|TH17_______|TH18_______|
+TRAIN |Valk       |0          |0          |0          |0          |0          |0          |32         |35         |37         |37         |40         |42         |44         |
+TRAIN |Arch       |1          |0          |0          |0          |0          |0          |4          |0          |4          |4          |0          |4          |0          |
+TRAIN |ESpell     |0          |0          |0          |0          |0          |0          |11         |11         |11         |11         |11         |11         |11         |
+TRAIN |LogL       |0          |0          |0          |0          |0          |0          |0          |0          |3          |3          |3          |3          |3          |
+TRAIN |WallW      |0          |0          |0          |0          |0          |0          |0          |3          |0          |0          |0          |0          |0          |
+      |                                                                                                                                                                       |
+TRAIN |King       |0          |0          |0          |0          |0          |0          |1          |1          |1          |1          |1          |1          |1          |
+TRAIN |Queen      |0          |0          |0          |0          |0          |0          |1          |1          |1          |1          |1          |1          |1          |
+TRAIN |Warden     |0          |0          |0          |0          |0          |0          |1          |1          |1          |1          |1          |1          |1          |
+TRAIN |Champion   |0          |0          |0          |0          |0          |0          |0          |0          |1          |1          |1          |1          |1          |
+TRAIN |Prince     |0          |0          |0          |0          |0          |0          |1          |1          |1          |1          |1          |1          |1          |
+TRAIN |Duke       |0          |0          |0          |0          |0          |0          |0          |0          |0          |0          |1          |1          |1          |
+      |                                                                                                                                                                       |
+      |___________|___________|___________|___________|___________|___________|TOWNHALL___|FORCED_SIDE|___________|___________|___________|___________|___________|___________|
+SIDE  |           |           |           |           |           |           |           |RANDOM     |           |           |           |           |           |           |
+      |                                                                                                                                                                       |
+      |VECTOR_____|SIDE_______|DROP_POINTS|ADDTILES___|VERSUS_____|RANDOMX_PX_|RANDOMY_PX_|BUILDING___|___________|___________|___________|___________|___________|___________|
+MAKE  |A          |FRONT-LEFT |10         |2          |EXT-INT    |4          |4          |           |           |           |           |           |           |           |
+MAKE  |B          |FRONT-RIGHT|10         |2          |INT-EXT    |4          |4          |           |           |           |           |           |           |           |
+MAKE  |C          |LEFT-BACK  |10         |2          |EXT-INT    |4          |4          |           |           |           |           |           |           |           |
+MAKE  |D          |LEFT-FRONT |10         |2          |INT-EXT    |4          |4          |           |           |           |           |           |           |           |
+MAKE  |E          |BACK-RIGHT |10         |2          |EXT-INT    |4          |4          |           |           |           |           |           |           |           |
+MAKE  |F          |BACK-LEFT  |10         |2          |INT-EXT    |4          |4          |           |           |           |           |           |           |           |
+MAKE  |G          |RIGHT-FRONT|10         |2          |EXT-INT    |4          |4          |           |           |           |           |           |           |           |
+MAKE  |H          |RIGHT-BACK |10         |2          |INT-EXT    |4          |4          |           |           |           |           |           |           |           |
+MAKE  |I          |LEFT-BACK  |10         |-9         |EXT-INT    |1          |1          |           |           |           |           |           |           |           |
+MAKE  |J          |LEFT-FRONT |10         |-9         |INT-EXT    |1          |1          |           |           |           |           |           |           |           |
+MAKE  |K          |RIGHT-FRONT|10         |-9         |EXT-INT    |1          |1          |           |           |           |           |           |           |           |
+MAKE  |L          |RIGHT-BACK |10         |-9         |INT-EXT    |1          |1          |           |           |           |           |           |           |           |
+MAKE  |M          |BACK-RIGHT |10         |-9         |EXT-INT    |1          |1          |           |           |           |           |           |           |           |
+MAKE  |N          |BACK-LEFT  |10         |-9         |INT-EXT    |1          |1          |           |           |           |           |           |           |           |
+      |                                                                                                                                                                       |
+      |VECTOR_____|INDEX______|QTY_X_VECT_|TROOPNAME__|DELAY_DROP_|DELAYCHANGE|SLEEPAFTER_|___________|___________|___________|___________|___________|___________|___________|
+      |WAVE 1: OPEN PATHS (3 SIDES QUAKE)                                                                                                                                     |
+DROP  |I          |9          |1          |ESpell     |           |0          |0          |           |           |           |           |           |           |           |
+DROP  |I          |10         |1          |ESpell     |           |0          |0          |           |           |           |           |           |           |           |
+DROP  |J          |1          |1          |ESpell     |           |0          |0          |           |           |           |           |           |           |           |
+DROP  |J          |2          |1          |ESpell     |           |0          |0          |           |           |           |           |           |           |           |
+DROP  |K          |9          |1          |ESpell     |           |0          |0          |           |           |           |           |           |           |           |
+DROP  |K          |10         |1          |ESpell     |           |0          |0          |           |           |           |           |           |           |           |
+DROP  |L          |1          |1          |ESpell     |           |0          |0          |           |           |           |           |           |           |           |
+DROP  |L          |2          |1          |ESpell     |           |0          |0          |           |           |           |           |           |           |           |
+DROP  |M          |9          |1          |ESpell     |           |0          |0          |           |           |           |           |           |           |           |
+DROP  |M          |10         |1          |ESpell     |           |0          |0          |           |           |           |           |           |           |           |
+DROP  |N          |1          |1          |ESpell     |           |0          |0          |           |           |           |           |           |           |           |
+DROP  |N          |2          |1          |ESpell     |           |0          |0          |           |           |           |           |           |           |           |
+WAIT  |300-500    |           |           |           |           |           |           |           |           |           |           |           |           |           |
+      |WAVE 2: RAPID 4-SIDE VALKYRIE ASSAULT                                                                                                                                  |
+DROP  |C          |3-9        |6          |Valk       |           |0          |0          |           |           |           |           |           |           |           |
+DROP  |D          |2-8        |5          |Valk       |           |0          |0          |           |           |           |           |           |           |           |
+DROP  |E          |3-9        |6          |Valk       |           |0          |0          |           |           |           |           |           |           |           |
+DROP  |F          |2-8        |5          |Valk       |           |0          |0          |           |           |           |           |           |           |           |
+DROP  |G          |3-9        |6          |Valk       |           |0          |0          |           |           |           |           |           |           |           |
+DROP  |H          |2-8        |5          |Valk       |           |0          |0          |           |           |           |           |           |           |           |
+DROP  |A          |3-9        |6          |Valk       |           |0          |0          |           |           |           |           |           |           |           |
+DROP  |B          |2-8        |5          |Valk       |           |0          |0          |           |           |           |           |           |           |           |
+DROP  |A-B        |6          |2          |Arch       |           |0          |0          |           |           |           |           |           |           |           |
+      |WAVE 3: OPEN PATH (1 SIDE SIEGE) & HERO SQUADRON                                                                                                                       |
+DROP  |A          |10         |1          |LogL       |           |0          |0          |           |           |           |           |           |           |           |
+DROP  |A          |10         |1          |WallW      |           |0          |0          |           |           |           |           |           |           |           |
+DROP  |A          |10         |1          |Castle     |           |0          |0          |           |           |           |           |           |           |           |
+DROP  |A          |10         |1          |King       |           |0          |0          |           |           |           |           |           |           |           |
+DROP  |A          |10         |1          |Queen      |           |0          |0          |           |           |           |           |           |           |           |
+DROP  |A          |10         |1          |Warden     |           |0          |0          |           |           |           |           |           |           |           |
+DROP  |B          |6          |1          |Champion   |           |0          |0          |           |           |           |           |           |           |           |
+DROP  |B          |6          |1          |Prince     |           |0          |0          |           |           |           |           |           |           |           |
+DROP  |B          |6          |1          |Duke       |           |0          |60-80      |           |           |           |           |           |           |           |
+DROP  |A          |           |1          |Queen      |           |0          |0          |           |           |           |           |           |           |           |
+      |WAVE 4: CLEANUP & RECOVERY                                                                                                                                             |
+DROP  |A-C-E-G    |10         |           |REMAIN     |           |           |           |           |           |           |           |           |           |           |

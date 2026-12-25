@@ -1,0 +1,41 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <UseWindowsForms>true</UseWindowsForms>
+
+    <Authors>dannycreations</Authors>
+    <PackageId>Anata</PackageId>
+    <PackageLicenseExpression>GPL-3.0</PackageLicenseExpression>
+    <PackageProjectUrl>https://github.com/dannycreations/Anata</PackageProjectUrl>
+    <RepositoryUrl>https://github.com/dannycreations/Anata</RepositoryUrl>
+    <RepositoryType>git</RepositoryType>
+
+    <IsPackable>false</IsPackable>
+    <IsPublishable>false</IsPublishable>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <RuntimeHostConfigurationOption
+      Include="System.Windows.Forms.DpiAwareness"
+      Value="DpiUnaware"
+    />
+  </ItemGroup>
+
+  <ItemGroup>
+    <InternalsVisibleTo Include="Anata.Tests" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <EmbeddedResource
+      Include="../Assets/Ocr/listSymbols.bin"
+      LogicalName="Anata.Ocr.listSymbols.bin"
+    />
+  </ItemGroup>
+
+  <ItemGroup>
+    <PackageReference Include="OpenCvSharp5" Version="5.1.0.20261213" />
+    <PackageReference Include="OpenCvSharp5.runtime.win.slim" Version="5.1.0.20261213" />
+    <PackageReference Include="System.CommandLine" Version="3.0.0" />
+    <PackageReference Include="System.Management" Version="8.0.0" />
+  </ItemGroup>
+</Project>
