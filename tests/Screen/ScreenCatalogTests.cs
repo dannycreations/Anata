@@ -103,8 +103,12 @@ public sealed class ScreenCatalogTests
 
     private static readonly (int X, int Y, int Rgb)[] UnableBannerPixels =
     [
-        (260, 392, 0xFFBFBF),
-        (570, 392, 0xFFBFBF),
+        (239, 386, 0xFEC2C1),
+        (248, 396, 0xBF9E9C),
+        (607, 387, 0xE3B8B6),
+        (615, 397, 0x383030),
+        (618, 394, 0x3E3736),
+        (620, 397, 0x6E5E5D),
     ];
 
     [Fact]
@@ -117,7 +121,7 @@ public sealed class ScreenCatalogTests
     }
 
     [Fact]
-    public void IsUnableToAttackVillageVisible_PinkBannerInBothRegions_ReturnsTrue()
+    public void IsUnableToAttackVillageVisible_AnchorPixels_ReturnsTrue()
     {
         var frame = FrameWithPixels(UnableBannerPixels);
 
@@ -147,22 +151,7 @@ public sealed class ScreenCatalogTests
     [Fact]
     public void NetworkConnection_MatchesOnlyWithEnoughPixels()
     {
-        var spec = ScreenCatalog.NetworkConnection.Pixels![0];
-        var icon = Enumerable
-            .Range(425, 8)
-            .SelectMany(x => Enumerable.Range(362, 8).Select(y => (x, y, 0xFF8800)))
-            .ToArray();
-        var roof = Enumerable
-            .Range(425, 8)
-            .SelectMany(x => Enumerable.Range(344, 8).Select(y => (x, y, 0xE77400)))
-            .ToArray();
-
-        Assert.True(Vision.MatchPattern(FrameWithPixels(icon), spec));
-        Assert.False(Vision.MatchPattern(FrameWithPixels(icon[..19]), spec));
-        Assert.False(Vision.MatchPattern(FrameWithPixels(roof), spec));
-        Assert.False(Vision.MatchPattern(FrameWithPixels(), spec));
-
-        var spec2 = ScreenCatalog.NetworkConnection.Pixels![1];
+        var spec = ScreenCatalog.NetworkConnection.Pixels![3];
         (int X, int Y, int Width, int Height, int MinPixels)[] arcs =
         [
             (408, 342, 40, 16, 12),
@@ -190,19 +179,37 @@ public sealed class ScreenCatalogTests
             .SelectMany(stamp => stamp)
             .ToArray();
 
-        Assert.True(Vision.MatchPattern(FrameWithPixels(allArcs), spec2));
+        Assert.True(Vision.MatchPattern(FrameWithPixels(allArcs), spec));
         var shortRightArc = arcs.Select(
                 (_, arc) => Stamp(arc, arcs[arc].MinPixels - (arc == 3 ? 1 : 0))
             )
             .SelectMany(stamp => stamp)
             .ToArray();
-        Assert.False(Vision.MatchPattern(FrameWithPixels(shortRightArc), spec2));
+        Assert.False(Vision.MatchPattern(FrameWithPixels(shortRightArc), spec));
         var missingTopArc = arcs.Skip(1)
             .Select((arc, index) => Stamp(index + 1, arc.MinPixels))
             .SelectMany(stamp => stamp)
             .ToArray();
-        Assert.False(Vision.MatchPattern(FrameWithPixels(missingTopArc), spec2));
-        Assert.False(Vision.MatchPattern(FrameWithPixels(), spec2));
+        Assert.False(Vision.MatchPattern(FrameWithPixels(missingTopArc), spec));
+        Assert.False(Vision.MatchPattern(FrameWithPixels(), spec));
+    }
+
+    [Fact]
+    public void NetworkConnection_PointPatterns_RequireAllAnchors()
+    {
+        var pointSpecs = ScreenCatalog.NetworkConnection.Pixels!.Take(3).ToArray();
+
+        for (var i = 0; i < pointSpecs.Length; i++)
+        {
+            var points = pointSpecs[i]
+                .Target.OfType<PixelPoint>()
+                .Select(point => (point.X, point.Y, point.Rgb))
+                .ToArray();
+            Assert.Equal(2, points.Length);
+
+            Assert.True(Vision.MatchPattern(FrameWithPixels(points), pointSpecs[i]));
+            Assert.False(Vision.MatchPattern(FrameWithPixels(points[..1]), pointSpecs[i]));
+        }
     }
 
     [Fact]

@@ -311,8 +311,12 @@ internal static partial class ScreenCatalog
         Pixels:
         [
             new([
-                new PixelRectangle(240, 389, 61, 8, 0xFFBFBF, 12),
-                new PixelRectangle(540, 389, 71, 8, 0xFFBFBF, 12),
+                new PixelPoint(239, 386, 0xFEC2C1, 10),
+                new PixelPoint(248, 396, 0xBF9E9C, 10),
+                new PixelPoint(607, 387, 0xE3B8B6, 32),
+                new PixelPoint(615, 397, 0x383030, 10),
+                new PixelPoint(618, 394, 0x3E3736, 12),
+                new PixelPoint(620, 397, 0x6E5E5D, 26),
             ]),
         ]
     );
@@ -659,6 +663,19 @@ internal static partial class ScreenCatalog
         Click: new(new Rectangle(792, 84, 32, 29))
     );
 
+    public static readonly VisionSpec LeagueOverview = new(
+        Pixels:
+        [
+            new([
+                new PixelPoint(48, 211, 0x0D0B0A, 17),
+                new PixelPoint(51, 320, 0x65554F, 10),
+                new PixelPoint(430, 214, 0xD6CFC3, 10),
+                new PixelPoint(791, 200, 0xD51217, 22),
+            ]),
+        ],
+        Click: new(new Rectangle(782, 180, 21, 23))
+    );
+
     public static readonly VisionSpec ErrorDialog = new(
         Pixels:
         [
@@ -672,7 +689,9 @@ internal static partial class ScreenCatalog
     public static readonly VisionSpec NetworkConnection = new(
         Pixels:
         [
-            new([new PixelRectangle(420, 355, 20, 20, 0xE77800, 32, 20)]),
+            new([new PixelPoint(423, 346, 0x9A4E00, 10), new PixelPoint(433, 352, 0x150B00, 19)]),
+            new([new PixelPoint(420, 329, 0xFF8800, 10), new PixelPoint(438, 335, 0x2F1800, 31)]),
+            new([new PixelPoint(417, 311, 0xF27900, 18), new PixelPoint(441, 317, 0x2C1600, 28)]),
             new([
                 new PixelRectangle(408, 342, 40, 16, 0xFF7824, 32, 12),
                 new PixelRectangle(408, 374, 40, 18, 0xFF7824, 32, 25),

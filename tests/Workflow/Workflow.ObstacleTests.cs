@@ -20,6 +20,7 @@ public sealed class WorkflowObstacleTests
         yield return ["OffersWindow", ScreenCatalog.OffersWindow];
         yield return ["ChatWindow", ScreenCatalog.ChatWindow];
         yield return ["RaidWeekend", ScreenCatalog.RaidWeekend];
+        yield return ["LeagueOverview", ScreenCatalog.LeagueOverview];
         yield return ["BBStarBonusClaimButton", ScreenCatalog.BBStarBonusClaimButton];
         yield return ["MainGrayed", ScreenCatalog.MainGrayed];
     }

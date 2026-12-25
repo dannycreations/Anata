@@ -28,6 +28,7 @@ internal static class ObstacleHandler
         new("OffersWindow", ScreenCatalog.OffersWindow, "Closing Offers dialog"),
         new("ChatWindow", ScreenCatalog.ChatWindow, "Closing chat window"),
         new("RaidWeekend", ScreenCatalog.RaidWeekend, "Closing Raid Weekend results"),
+        new("LeagueOverview", ScreenCatalog.LeagueOverview, "Closing League Overview results"),
         new(
             "BBStarBonusClaimButton",
             ScreenCatalog.BBStarBonusClaimButton,
