@@ -42,7 +42,7 @@ internal static class ConfigFields
             "attack-mode",
             "Attack script (CSV)",
             "Path to the CSV attack script executed during deployment",
-            "Path, relative to the project root, of the CSV attack script executed during deployment.",
+            "Path, relative to the root directory (--root or working directory), of the CSV attack script executed during deployment.",
             Browse: true
         ),
         new(

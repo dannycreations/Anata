@@ -146,7 +146,7 @@ internal static class WorkflowRunner
 
         var (adbPath, adbSerial) = ResolveConnection(config, adbPathOverride, serialOverride);
         logger.Debug(
-            $"Session env date={DateTime.Now:yyyy-MM-dd} os='{Environment.OSVersion}' runtime='{Environment.Version}' arch={(Environment.Is64BitProcess ? "x64" : "x86")} expectedDisplay={AndroidConstants.ScreenWidth}x{AndroidConstants.ScreenHeight}@{AndroidConstants.DisplayDpi}dpi/{AndroidConstants.DisplayFps}fps protectY={ScreenCatalog.AttackBarProtectY}"
+            $"Session env date={DateTime.Now:yyyy-MM-dd} os='{Environment.OSVersion}' runtime='{Environment.Version}' arch={(Environment.Is64BitProcess ? "x64" : "x86")} expectedDisplay={AndroidConstants.ScreenWidth}x{AndroidConstants.ScreenHeight}@{AndroidConstants.DisplayDpi}dpi/{AndroidConstants.DisplayFps}fps protectY={ScreenCatalog.AttackBarProtectY} root='{AppConfig.RootDirectory}'"
         );
         logger.Debug(
             $"Connection instance='{config.EmulatorInstance}' serial={adbSerial} adb='{adbPath}' emulator='{config.EmulatorPath}'"

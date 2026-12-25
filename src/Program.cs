@@ -56,6 +56,37 @@ public static class Program
         return await RunAsync(args, cancellation).ConfigureAwait(false);
     }
 
+    internal static bool TryApplyRootDirectory(string? rawRoot, out string? error)
+    {
+        if (string.IsNullOrWhiteSpace(rawRoot))
+        {
+            error = "Option '--root' requires a non-empty directory path.";
+            return false;
+        }
+
+        string fullRoot;
+        try
+        {
+            fullRoot = Path.GetFullPath(rawRoot);
+        }
+        catch (Exception ex)
+            when (ex is ArgumentException or NotSupportedException or PathTooLongException)
+        {
+            error = $"Invalid '--root' path '{rawRoot}': {ex.Message}";
+            return false;
+        }
+
+        if (!Directory.Exists(fullRoot))
+        {
+            error = $"Root directory not found: '{fullRoot}'.";
+            return false;
+        }
+
+        AppConfig.SetRootDirectory(fullRoot);
+        error = null;
+        return true;
+    }
+
     private static void AttachConsoleIfAvailable()
     {
         var stdout = GetStdHandle(StdOutputHandle);
@@ -153,7 +184,13 @@ public static class Program
             {
                 Description = "Run the bot cycle without the GUI.",
             };
-            var root = CreateRootCommand(rootOptions, headless, cancellation.Token);
+            var rootDirectory = new Option<string?>("--root")
+            {
+                Description =
+                    "Root directory containing the Assets, CSV, and Profiles folders "
+                    + "(default: the current working directory).",
+            };
+            var root = CreateRootCommand(rootOptions, headless, rootDirectory, cancellation.Token);
 
             var parseResult = root.Parse(args);
             if (parseResult.Errors.Count > 0)
@@ -165,7 +202,7 @@ public static class Program
                 return 1;
             }
 
-            if (parseResult.GetValue(headless) || rootOptions.IsProvided(parseResult))
+            if (parseResult.GetValue(headless))
             {
                 cancelHandler = (_, eventArgs) =>
                 {
@@ -199,18 +236,43 @@ public static class Program
     private static RootCommand CreateRootCommand(
         HeadlessOptions rootOptions,
         Option<bool> headless,
+        Option<string?> rootDirectory,
         CancellationToken cancellationToken
     )
     {
         RootCommand root = new("Anata");
         root.HelpName = "anata";
         root.Add(headless);
+        root.Add(rootDirectory);
         rootOptions.AddTo(root);
         root.SetAction(result =>
-            result.GetValue(headless) || rootOptions.IsProvided(result)
+        {
+            var isHeadless = result.GetValue(headless);
+            if (!isHeadless)
+            {
+                var headlessOnly = rootOptions.GetProvidedNames(result);
+                if (headlessOnly.Count > 0)
+                {
+                    Console.Error.WriteLine(
+                        $"Error: Option(s) {string.Join(", ", headlessOnly)} can only be used with '--headless'."
+                    );
+                    return Task.FromResult(1);
+                }
+            }
+
+            if (
+                result.GetResult(rootDirectory) is { Implicit: false }
+                && !TryApplyRootDirectory(result.GetValue(rootDirectory), out var error)
+            )
+            {
+                Console.Error.WriteLine($"Error: {error}");
+                return Task.FromResult(1);
+            }
+
+            return isHeadless
                 ? rootOptions.RunAsync(result, cancellationToken)
-                : MainForm.RunGui(cancellationToken)
-        );
+                : MainForm.RunGui(cancellationToken);
+        });
 
         return root;
     }
@@ -221,52 +283,48 @@ internal sealed class HeadlessOptions
     private readonly Option<string?> _profiles = new("--profiles")
     {
         Description =
-            "Profile folder name under Profiles/ (default: the last used profile, or 'default'). "
-            + "Configuration is read from Profiles/<name>/config.ini.",
-    };
-
-    private readonly Option<string?> _serial = new("--serial")
-    {
-        Description =
-            "ADB device serial (default: adb_port for EmulatorInstance in bluestacks.conf).",
-    };
-
-    private readonly Option<string?> _adb = new("--adb")
-    {
-        Description = "Path to the adb executable (default: adb.exe or value from config).",
+            "Headless only. Profile folder name under Profiles/ (default: the last used "
+            + "profile, or 'default'). Configuration is read from Profiles/<name>/config.ini.",
     };
 
     private readonly Option<bool> _once = new("--once")
     {
         Description =
-            "Run a single attack cycle, return to the home village, then stop the game, "
-            + "close the emulator instance, and exit. "
+            "Headless only. Run a single attack cycle, return to the home village, then stop "
+            + "the game, close the emulator instance, and exit. "
             + "Cycles that end before an attack (search restart, out of gold) do not count.",
     };
 
     private readonly Option<bool> _builderBase = new("--bb")
     {
         Description =
-            "Run the builder base attack cycle instead of the home village attack cycle. "
-            + "The bot switches to the builder base by boat, attacks, and returns to the "
-            + "home village when the run ends.",
+            "Headless only. Run the builder base attack cycle instead of the home village attack cycle.",
     };
 
     public void AddTo(Command command)
     {
         command.Add(_profiles);
-        command.Add(_serial);
-        command.Add(_adb);
         command.Add(_once);
         command.Add(_builderBase);
     }
 
-    public bool IsProvided(ParseResult result) =>
-        result.GetResult(_profiles) is not null
-        || result.GetResult(_serial) is not null
-        || result.GetResult(_adb) is not null
-        || result.GetResult(_once) is not null
-        || result.GetResult(_builderBase) is not null;
+    public List<string> GetProvidedNames(ParseResult result)
+    {
+        List<string> provided = [];
+        if (result.GetResult(_profiles) is { Implicit: false })
+        {
+            provided.Add("--profiles");
+        }
+        if (result.GetResult(_once) is { Implicit: false })
+        {
+            provided.Add("--once");
+        }
+        if (result.GetResult(_builderBase) is { Implicit: false })
+        {
+            provided.Add("--bb");
+        }
+        return provided;
+    }
 
     public async Task<int> RunAsync(ParseResult result, CancellationToken cancellationToken)
     {
@@ -291,11 +349,9 @@ internal sealed class HeadlessOptions
             .RunProfileAsync(
                 logger,
                 config,
-                result.GetValue(_once),
-                result.GetValue(_builderBase),
-                cancellationToken,
-                adbPathOverride: result.GetValue(_adb),
-                serialOverride: result.GetValue(_serial)
+                runOnce: result.GetValue(_once),
+                builderBase: result.GetValue(_builderBase),
+                cancellationToken
             )
             .ConfigureAwait(false);
     }

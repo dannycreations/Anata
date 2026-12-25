@@ -3,6 +3,7 @@ using System.Drawing;
 using System.Globalization;
 using System.Runtime;
 using Anata.Android;
+using Anata.Config;
 
 namespace Anata.Core;
 
@@ -1053,8 +1054,16 @@ internal sealed class Vision : IDisposable
         TryReadPixel(frame, x, y, out var red, out var green, out var blue)
         && ColorMatches(red, green, blue, rgb, tolerance);
 
-    internal static string ResolveAssetFile(string relativePath) =>
-        FindAssetPath(relativePath, isDirectory: false) ?? Path.GetFullPath(relativePath);
+    internal static string ResolveAssetFile(string relativePath)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(relativePath);
+        if (AppConfig.RootOverride is { } root)
+        {
+            return Path.GetFullPath(Path.Combine(root, relativePath));
+        }
+
+        return FindAssetPath(relativePath, isDirectory: false) ?? Path.GetFullPath(relativePath);
+    }
 
     private static string? FindAssetPath(
         string relativePath,
@@ -1154,8 +1163,14 @@ internal sealed class Vision : IDisposable
 
     private static string ResolveTemplatesDirectory()
     {
+        var relativePath = Path.Combine("Assets", "Templates");
+        if (AppConfig.RootOverride is { } root)
+        {
+            return Path.GetFullPath(Path.Combine(root, relativePath));
+        }
+
         List<string> searched = [];
-        return FindAssetPath(Path.Combine("Assets", "Templates"), isDirectory: true, searched)
+        return FindAssetPath(relativePath, isDirectory: true, searched)
             ?? throw new InvalidOperationException(
                 "No Assets/Templates directory found from the working directory or the executable "
                     + $"directory or their parents (searched: {string.Join(", ", searched)})."

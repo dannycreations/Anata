@@ -28,10 +28,6 @@ internal sealed partial class AdbDevice
 
     private static readonly TimeSpan MinitouchWriteTimeout = TimeSpan.FromSeconds(15);
 
-    private static readonly string LocalMinitouchBinaryPath = Vision.ResolveAssetFile(
-        Path.Combine(AndroidConstants.MinitouchAssetsDirectory, "minitouch")
-    );
-
     private readonly SemaphoreSlim _tapGate = new(1, 1);
 
     private Process? _minitouchProcess;
@@ -335,7 +331,10 @@ internal sealed partial class AdbDevice
             return true;
         }
 
-        if (!File.Exists(LocalMinitouchBinaryPath))
+        var localMinitouchBinaryPath = Vision.ResolveAssetFile(
+            Path.Combine(AndroidConstants.MinitouchAssetsDirectory, "minitouch")
+        );
+        if (!File.Exists(localMinitouchBinaryPath))
         {
             _minitouchBinaryReady = false;
             if (!_warnedMissingMinitouch)
@@ -343,17 +342,17 @@ internal sealed partial class AdbDevice
                 _warnedMissingMinitouch = true;
                 _warnedMinitouchFallback = true;
                 _logger?.Warn(
-                    $"Local minitouch binary missing path='{LocalMinitouchBinaryPath}' serial={_serial}; disabling minitouch and using 'adb shell input'"
+                    $"Local minitouch binary missing path='{localMinitouchBinaryPath}' serial={_serial}; disabling minitouch and using 'adb shell input'"
                 );
             }
             return false;
         }
 
         _logger?.Debug(
-            $"Pushing minitouch binary serial={_serial} local='{LocalMinitouchBinaryPath}' temp='{MinitouchTempRemotePath}' dest='{AndroidConstants.MinitouchRemotePath}'"
+            $"Pushing minitouch binary serial={_serial} local='{localMinitouchBinaryPath}' temp='{MinitouchTempRemotePath}' dest='{AndroidConstants.MinitouchRemotePath}'"
         );
         await RunAsync(
-                DeviceArguments("push", LocalMinitouchBinaryPath, MinitouchTempRemotePath),
+                DeviceArguments("push", localMinitouchBinaryPath, MinitouchTempRemotePath),
                 throwOnNonZeroExit: true,
                 cancellationToken
             )

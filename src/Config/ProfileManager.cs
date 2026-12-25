@@ -46,7 +46,7 @@ internal static class ProfileManager
         "LPT9",
     };
 
-    private static readonly string Root = Path.GetFullPath(DefaultRoot);
+    private static string Root => Path.Combine(AppConfig.RootDirectory, DefaultRoot);
 
     public static (AppConfig Config, string Directory) Load(
         string? profileName,
@@ -79,16 +79,17 @@ internal static class ProfileManager
 
     internal static IReadOnlyList<string> ListProfiles()
     {
-        if (!Directory.Exists(Root))
+        var root = Root;
+        if (!Directory.Exists(root))
         {
             return [];
         }
 
         return Directory
-            .GetDirectories(Root)
+            .GetDirectories(root)
             .Select(Path.GetFileName)
             .Where(name =>
-                !string.IsNullOrEmpty(name) && File.Exists(Path.Combine(Root, name, ConfigFileName))
+                !string.IsNullOrEmpty(name) && File.Exists(Path.Combine(root, name, ConfigFileName))
             )
             .OrderBy(name => name, StringComparer.OrdinalIgnoreCase)
             .ToArray()!;

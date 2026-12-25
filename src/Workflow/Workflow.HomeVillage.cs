@@ -2,6 +2,7 @@ using System.Diagnostics;
 using System.Drawing;
 using System.Globalization;
 using Anata.Catalog;
+using Anata.Config;
 using Anata.Core;
 using Anata.Csv;
 
@@ -284,13 +285,14 @@ internal sealed partial class HomeVillageWorkflow(BattleOptionsHandler battleOpt
 
     private static CsvAttackScript LoadAttackScript(WorkflowContext ctx)
     {
-        var scriptPath = ctx.Config.AttackScriptPath;
-        if (string.IsNullOrWhiteSpace(scriptPath))
+        var configuredPath = ctx.Config.AttackScriptPath;
+        if (string.IsNullOrWhiteSpace(configuredPath))
         {
             ctx.Logger.Warn("AttackScriptPath is blank; running without deployment steps");
             return CsvAttackScript.Empty;
         }
 
+        var scriptPath = AppConfig.Resolve(configuredPath);
         if (!File.Exists(scriptPath))
         {
             ctx.Logger.Warn(

@@ -821,11 +821,26 @@ internal sealed class ConfigView : TabPage
             Title = $"Select {propertyName}",
             Filter = "CSV attack script (*.csv)|*.csv|All files (*.*)|*.*",
             CheckFileExists = false,
+            RestoreDirectory = true,
         };
-        var currentDirectory = Path.GetDirectoryName(rowText.Text);
+        var currentDirectory = string.IsNullOrWhiteSpace(rowText.Text)
+            ? null
+            : Path.GetDirectoryName(AppConfig.Resolve(rowText.Text));
         if (!string.IsNullOrEmpty(currentDirectory) && Directory.Exists(currentDirectory))
         {
             dialog.InitialDirectory = currentDirectory;
+        }
+        else
+        {
+            var csvDirectory = Path.Combine(AppConfig.RootDirectory, "CSV");
+            if (Directory.Exists(csvDirectory))
+            {
+                dialog.InitialDirectory = csvDirectory;
+            }
+            else if (Directory.Exists(AppConfig.RootDirectory))
+            {
+                dialog.InitialDirectory = AppConfig.RootDirectory;
+            }
         }
 
         var owner = FindForm();

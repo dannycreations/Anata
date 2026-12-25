@@ -2,6 +2,22 @@ namespace Anata.Config;
 
 internal sealed class AppConfig
 {
+    private static readonly string DefaultRoot = Directory.GetCurrentDirectory();
+    private static string? _rootOverride;
+
+    public static string? RootOverride => Volatile.Read(ref _rootOverride);
+
+    public static string RootDirectory => RootOverride ?? DefaultRoot;
+
+    public static void SetRootDirectory(string? path) =>
+        Volatile.Write(
+            ref _rootOverride,
+            string.IsNullOrWhiteSpace(path) ? null : Path.GetFullPath(path)
+        );
+
+    public static string Resolve(string path) =>
+        Path.GetFullPath(Path.Combine(RootDirectory, path));
+
     public bool[] AttackTypeEnable { get; set; } = [true, false];
 
     public bool BuilderBase { get; set; }
