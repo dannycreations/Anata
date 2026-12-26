@@ -43,7 +43,7 @@ internal sealed partial class HomeVillageWorkflow
         engine.Register(
             new ScreenRule(
                 "SearchingForOpponents",
-                WorkflowPriority.Navigation,
+                WorkflowPriority.Waiting,
                 ctx =>
                     !ctx.BuilderBase
                     && Vision.MatchPixels(ctx.Frame, ScreenCatalog.SearchingForOpponents),
@@ -112,6 +112,7 @@ internal sealed partial class HomeVillageWorkflow
             ctx.Logger.Debug($"Find button became available elapsedMs={timer.ElapsedMilliseconds}");
         }
         ResetFindUnavailable();
+        ResetMatchmakingWait();
 
         return WorkflowEngine.PollMs;
     }

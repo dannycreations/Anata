@@ -18,6 +18,7 @@ internal enum WorkflowPriority
     Battle = 60,
     Navigation = 70,
     Village = 80,
+    Waiting = 90,
 }
 
 internal sealed record ScreenRule(

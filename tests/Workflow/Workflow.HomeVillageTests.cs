@@ -73,6 +73,31 @@ public sealed class WorkflowHomeVillageTests
     }
 
     [Fact]
+    public void SearchingForOpponents_YieldsToVillageScreens()
+    {
+        using var harness = new WorkflowTestHarness();
+        RegisterHomeVillageStack(harness, out _, out _);
+
+        var home = harness.Match(
+            ScreenCatalog.HomeVillageScreen,
+            ScreenCatalog.SearchingForOpponents
+        );
+        Assert.Equal("HomeVillageScreen", home?.Name);
+        Assert.Equal(WorkflowPriority.Village, home?.Priority);
+
+        var builderBase = harness.Match(
+            ScreenCatalog.BuilderBaseScreen,
+            ScreenCatalog.SearchingForOpponents
+        );
+        Assert.Equal("BuilderBaseScreen", builderBase?.Name);
+        Assert.Equal(WorkflowPriority.Village, builderBase?.Priority);
+
+        var searching = harness.Match(ScreenCatalog.SearchingForOpponents);
+        Assert.Equal("SearchingForOpponents", searching?.Name);
+        Assert.Equal(WorkflowPriority.Waiting, searching?.Priority);
+    }
+
+    [Fact]
     public async Task MidBattleMonitoringOnlyEntry_SurrendersAndCompletesCycleAcrossScreens()
     {
         var returnedHomeCalls = 0;

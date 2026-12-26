@@ -20,6 +20,10 @@ internal sealed partial class HomeVillageWorkflow
         public Dictionary<string, DeploymentSlot> DroppedSlots { get; } =
             new(StringComparer.OrdinalIgnoreCase);
         public HashSet<int> MissingSlotLogged { get; } = [];
+        public Dictionary<
+            string,
+            (Point Center, int Page, int PopupCount)
+        > CachedSlotFallbacks { get; } = new(StringComparer.OrdinalIgnoreCase);
         public long? LastHealthCheckTimestamp { get; set; }
         public bool SuppressWardenCheck { get; set; }
     }
@@ -350,14 +354,27 @@ internal sealed partial class HomeVillageWorkflow
         CancellationToken cancellationToken
     )
     {
+        var cachedHero = FindCachedHeroSlot(battle, heroKey);
+        var currentPage = battle.AttackBar.Page;
+        var popupCount = battle.BattleOptions.MidBattleHandledCount;
+        if (
+            cachedHero is not null
+            && cachedHero.Page == currentPage
+            && battle.Heroes.CachedSlotFallbacks.TryGetValue(heroKey, out var cachedFallback)
+            && cachedFallback == (cachedHero.Center, currentPage, popupCount)
+        )
+        {
+            return (cachedHero.Center, frame, Aborted: false, remainingPopupRetries);
+        }
+
         var slotCenter = SearchHeroSlotCenter(ctx, heroKey, frame, cancellationToken);
         if (slotCenter is not null)
         {
+            battle.Heroes.CachedSlotFallbacks.Remove(heroKey);
             return (slotCenter, frame, Aborted: false, remainingPopupRetries);
         }
 
-        var cachedHero = FindCachedHeroSlot(battle, heroKey);
-        if (cachedHero is not null && cachedHero.Page != battle.AttackBar.Page)
+        if (cachedHero is not null && cachedHero.Page != currentPage)
         {
             if (IsBattleAborted(ctx, battle, cancellationToken))
             {
@@ -382,19 +399,35 @@ internal sealed partial class HomeVillageWorkflow
             }
 
             frame = draggedFrame;
+            currentPage = battle.AttackBar.Page;
+            var updatedPopupCount = battle.BattleOptions.MidBattleHandledCount;
+            if (updatedPopupCount != popupCount)
+            {
+                cachedHero = FindCachedHeroSlot(battle, heroKey);
+                popupCount = updatedPopupCount;
+            }
+
             slotCenter = SearchHeroSlotCenter(ctx, heroKey, frame, cancellationToken);
+            if (slotCenter is not null)
+            {
+                battle.Heroes.CachedSlotFallbacks.Remove(heroKey);
+            }
         }
 
-        if (
-            slotCenter is null
-            && cachedHero is not null
-            && cachedHero.Page == battle.AttackBar.Page
-        )
+        if (slotCenter is null && cachedHero is not null && cachedHero.Page == currentPage)
         {
             slotCenter = cachedHero.Center;
-            ctx.Logger.Debug(
-                $"hero={heroKey} usingCachedSlot=({slotCenter.Value.X},{slotCenter.Value.Y}) page={battle.AttackBar.Page}"
-            );
+            var entry = (slotCenter.Value, currentPage, popupCount);
+            if (
+                !battle.Heroes.CachedSlotFallbacks.TryGetValue(heroKey, out var previous)
+                || previous != entry
+            )
+            {
+                battle.Heroes.CachedSlotFallbacks[heroKey] = entry;
+                ctx.Logger.Debug(
+                    $"hero={heroKey} usingCachedSlot=({slotCenter.Value.X},{slotCenter.Value.Y}) page={currentPage}"
+                );
+            }
         }
 
         return (slotCenter, frame, Aborted: false, remainingPopupRetries);

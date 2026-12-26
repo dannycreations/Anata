@@ -108,6 +108,7 @@ internal sealed class VillageHandler(ElixirCartHandler elixirCart)
             ctx.PendingReturnHomeConfirm
             || ctx.SurrenderRequested
             || ctx.AwaitingMainScreenAfterEndBattle
+            || ctx.BattleEntered
         )
         {
             completeCycle = ctx.PendingReturnHomeConfirm || ctx.BattleEntered;

@@ -363,7 +363,12 @@ internal static partial class ScreenCatalog
     public static readonly VisionSpec EndBattleScene = new(
         Pixels:
         [
-            new([new PixelPoint(430, 565, 0xCAF16B, 20), new PixelPoint(430, 210, 0xFEF18F, 20)]),
+            new([
+                new PixelPoint(430, 210, 0xFEF18F, 20),
+                new PixelPoint(430, 252, 0xE4B326, 10),
+                new PixelPoint(430, 268, 0xD8B11E, 10),
+                new PixelPoint(430, 271, 0x883200, 12),
+            ]),
         ],
         Click: new(new Rectangle(364, 567, 133, 51))
     );

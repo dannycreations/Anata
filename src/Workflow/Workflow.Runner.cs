@@ -274,11 +274,6 @@ internal static class WorkflowRunner
             logger.Info("Run cancelled");
             return 1;
         }
-        catch (DeviceOfflineException ex)
-        {
-            logger.Error("Emulator remained offline during recovery; aborting session", ex);
-            return 1;
-        }
         catch (Exception ex)
         {
             logger.Error("Unhandled exception terminated session", ex);
