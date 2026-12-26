@@ -107,7 +107,28 @@ internal static class Reader
     {
         ArgumentNullException.ThrowIfNull(frame);
         cancellationToken.ThrowIfCancellationRequested();
-        return ReadLootDigits(frame, region);
+        var direct = ReadLootDigits(frame, region);
+        if (direct.Valid)
+        {
+            return direct;
+        }
+
+        return ReadFormattedLoot(frame, region);
+    }
+
+    public static int ReadBonusPercent(
+        ImageFrame frame,
+        Rectangle region,
+        CancellationToken cancellationToken = default
+    )
+    {
+        var text = ReadRegion(
+            frame,
+            region,
+            "coc-purenumber",
+            cancellationToken: cancellationToken
+        );
+        return OcrNumericText.TryParseDigits(text) ?? 0;
     }
 
     public static (int Free, int Total, bool Valid) ReadBuilders(
@@ -117,7 +138,7 @@ internal static class Reader
     {
         var text = ReadRegion(
             frame,
-            ScreenCatalog.BuildersRegion,
+            ScreenCatalog.VillageBuilder,
             BuildersTable,
             cancellationToken: cancellationToken
         );
@@ -130,7 +151,7 @@ internal static class Reader
     ) =>
         ReadRegion(
                 frame,
-                ScreenCatalog.DamageRegion,
+                ScreenCatalog.BattleDamage,
                 DamageTable,
                 cancellationToken: cancellationToken
             )
@@ -304,6 +325,45 @@ internal static class Reader
         }
 
         return width;
+    }
+
+    private static (long Value, bool Valid) ReadFormattedLoot(ImageFrame frame, Rectangle region)
+    {
+        // Large loot values render thousands separators as spaces or 'b' glyphs.
+        var text = ReadRegion(frame, region, "coc-loot");
+        if (text.IndexOf(' ') < 0 && text.IndexOf('b') < 0)
+        {
+            return (0L, false);
+        }
+
+        Span<char> digits = stackalloc char[text.Length];
+        var digitCount = 0;
+        foreach (var character in text)
+        {
+            if (character is >= '0' and <= '9')
+            {
+                digits[digitCount++] = character;
+            }
+        }
+
+        if (digitCount == 0)
+        {
+            return (0L, false);
+        }
+
+        if (
+            !long.TryParse(
+                digits[..digitCount],
+                NumberStyles.None,
+                CultureInfo.InvariantCulture,
+                out var value
+            )
+        )
+        {
+            return (0L, false);
+        }
+
+        return (value, true);
     }
 
     private static (long Value, bool Valid) ReadLootDigits(ImageFrame frame, Rectangle region)

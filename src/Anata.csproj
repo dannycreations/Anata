@@ -23,6 +23,8 @@
 
   <ItemGroup>
     <InternalsVisibleTo Include="Anata.Tests" />
+    <InternalsVisibleTo Include="DrawOverlay" />
+    <InternalsVisibleTo Include="ExtractFixture" />
   </ItemGroup>
 
   <ItemGroup>

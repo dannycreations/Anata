@@ -131,6 +131,7 @@ internal sealed class WorkflowContext(
     public bool TargetBuilderBase { get; set; } = builderBase;
     public ImageFrame Frame { get; set; } = null!;
     public bool BattleEntered { get; set; }
+    public long? LastDamage { get; set; }
     public bool SurrenderRequested { get; set; }
     public bool PendingReturnHomeConfirm { get; set; }
     public bool AwaitingMainScreenAfterEndBattle { get; set; }

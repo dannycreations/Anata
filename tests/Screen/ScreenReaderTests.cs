@@ -1,13 +1,14 @@
 using System.Drawing;
 using Anata.Catalog;
 using Anata.Core;
+using Anata.Workflow;
 using Xunit;
 
 namespace Anata.Tests;
 
 public sealed class ScreenReaderTests
 {
-    private const string BattleAttackCategory = "BattleAttack";
+    private const string BattleLootCategory = "BattleLoot";
 
     [Fact]
     public void Tables_LoadsOnlyUsedTables()
@@ -55,13 +56,12 @@ public sealed class ScreenReaderTests
                 AppContext.BaseDirectory,
                 "Screen",
                 "Fixtures",
-                "BattleAttack",
+                "BattleLoot",
                 fixture + ".png"
             )
         );
-        var frame = EmbedAt(crop, ScreenCatalog.DamageRegion);
-
-        var text = Reader.ReadRegion(frame, ScreenCatalog.DamageRegion, "coc-overalldamage");
+        var frame = EmbedAt(crop, ScreenCatalog.BattleDamage);
+        var text = Reader.ReadRegion(frame, ScreenCatalog.BattleDamage, "coc-overalldamage");
 
         Assert.Equal(expected, text);
     }
@@ -162,7 +162,7 @@ public sealed class ScreenReaderTests
     public void ReadBuilders_RendersBuildersGlyphs()
     {
         var rendered = RenderGlyphs(Reader.BuildersTable, "2#5");
-        var frame = EmbedAt(rendered, ScreenCatalog.BuildersRegion);
+        var frame = EmbedAt(rendered, ScreenCatalog.VillageBuilder);
 
         var (free, total, valid) = Reader.ReadBuilders(frame);
 
@@ -172,14 +172,14 @@ public sealed class ScreenReaderTests
     }
 
     [Theory]
-    [MemberData(nameof(BattleAttackLootCases))]
-    public void ReadLoot_ReadsResourceFromRealCroppedBattleAttackImage(
+    [MemberData(nameof(BattleLootCases))]
+    public void ReadLoot_ReadsResourceFromRealCroppedBattleLootImage(
         string screenshot,
         string resource,
         long expected
     )
     {
-        var frame = LoadBattleAttack(screenshot, resource);
+        var frame = LoadBattleLoot(screenshot, resource);
 
         (var value, var valid) = Reader.ReadLoot(
             frame,
@@ -196,8 +196,8 @@ public sealed class ScreenReaderTests
     [InlineData("dark")]
     public void CroppedFixtures_MatchScreenReaderResourceRegions(string resource)
     {
-        var target = BattleAttackTarget(resource);
-        var frame = LoadBattleAttack("1795932037353", resource);
+        var target = BattleLootTarget(resource);
+        var frame = LoadBattleLoot("1795932037353", resource);
 
         Assert.Equal(target.Width, frame.Width);
         Assert.Equal(target.Height, frame.Height);
@@ -210,7 +210,7 @@ public sealed class ScreenReaderTests
         const int height = 20;
         const int glyphX = 24;
         const int glyphWidth = 9;
-        var source = LoadBattleAttack("1795932037353", "gold");
+        var source = LoadBattleLoot("1795932037353", "gold");
         var pixels = new byte[width * height * 4];
         for (var offset = 3; offset < pixels.Length; offset += 4)
         {
@@ -242,7 +242,114 @@ public sealed class ScreenReaderTests
         Assert.Equal(88888888, value);
     }
 
-    private static ImageFrame RenderGlyphs(
+    public static IEnumerable<object[]> EndBattleLootCases()
+    {
+        yield return ["1795932104067", "gold", 1331194L];
+        yield return ["1795932104067", "elixir", 1700920L];
+        yield return ["1795932104067", "dark", 12194L];
+        yield return ["1795932104067", "bonus-gold", 282000L];
+        yield return ["1795932104067", "bonus-elixir", 282000L];
+        yield return ["1795932104067", "bonus-dark", 1927L];
+        yield return ["1796047335421", "gold", 557268L];
+        yield return ["1796047335421", "elixir", 556975L];
+        yield return ["1796047335421", "dark", 2453L];
+        yield return ["1796047335421", "bonus-gold", 300000L];
+        yield return ["1796047335421", "bonus-elixir", 300000L];
+        yield return ["1796047335421", "bonus-dark", 2050L];
+    }
+
+    public static IEnumerable<object[]> EndBattleBonusPercentCases()
+    {
+        yield return ["1795932104067", 94];
+        yield return ["1796047335421", 100];
+    }
+
+    [Theory]
+    [MemberData(nameof(EndBattleLootCases))]
+    public void ReadEndBattleLoot_ReadsExpectedValue(string image, string field, long expected)
+    {
+        var crop = ScreenFixtures.Load("BattleLootEnd", image, field);
+        var (value, valid) = Reader.ReadLoot(crop, new Rectangle(0, 0, crop.Width, crop.Height));
+
+        Assert.True(valid);
+        Assert.Equal(expected, value);
+    }
+
+    [Theory]
+    [MemberData(nameof(EndBattleBonusPercentCases))]
+    public void ReadEndBattleBonusPercent_ReadsExpectedValue(string image, int expected)
+    {
+        var crop = ScreenFixtures.Load("BattleLootEnd", image, "bonus-percent");
+
+        Assert.Equal(
+            expected,
+            Reader.ReadBonusPercent(crop, new Rectangle(0, 0, crop.Width, crop.Height))
+        );
+    }
+
+    [Fact]
+    public void ReadEndBattleReport_ReadsLootAndBonusFromRealFixtures()
+    {
+        var frame = BuildEndBattleFrame();
+
+        Assert.True(EndBattleReport.TryRead(frame, out var report));
+        Assert.Equal(1331194, report.Gold);
+        Assert.Equal(1700920, report.Elixir);
+        Assert.Equal(94, report.BonusPercent);
+        Assert.Equal(282000, report.BonusGold);
+        Assert.Equal(282000, report.BonusElixir);
+    }
+
+    private static ImageFrame BuildEndBattleFrame()
+    {
+        const int width = 860;
+        const int height = 720;
+        var pixels = new byte[width * height * 4];
+        EmbedRegion(pixels, width, ScreenCatalog.EndBattleGold, "1795932104067", "gold");
+        EmbedRegion(pixels, width, ScreenCatalog.EndBattleElixir, "1795932104067", "elixir");
+        EmbedRegion(
+            pixels,
+            width,
+            ScreenCatalog.EndBattleBonusPercent,
+            "1795932104067",
+            "bonus-percent"
+        );
+        EmbedRegion(pixels, width, ScreenCatalog.EndBattleBonusGold, "1795932104067", "bonus-gold");
+        EmbedRegion(
+            pixels,
+            width,
+            ScreenCatalog.EndBattleBonusElixir,
+            "1795932104067",
+            "bonus-elixir"
+        );
+
+        return new ImageFrame(pixels, width, height);
+    }
+
+    private static void EmbedRegion(
+        byte[] pixels,
+        int width,
+        Rectangle region,
+        string image,
+        string field
+    )
+    {
+        var crop = ScreenFixtures.Load("BattleLootEnd", image, field);
+        for (var y = 0; y < crop.Height; y++)
+        {
+            for (var x = 0; x < crop.Width; x++)
+            {
+                var sourceIndex = (y * crop.Width + x) * 4;
+                var targetIndex = ((region.Y + y) * width + region.X + x) * 4;
+                pixels[targetIndex] = crop.Rgba[sourceIndex];
+                pixels[targetIndex + 1] = crop.Rgba[sourceIndex + 1];
+                pixels[targetIndex + 2] = crop.Rgba[sourceIndex + 2];
+                pixels[targetIndex + 3] = crop.Rgba[sourceIndex + 3];
+            }
+        }
+    }
+
+    internal static ImageFrame RenderGlyphs(
         string tableName,
         string text,
         int glyphWidth = 11,
@@ -305,9 +412,9 @@ public sealed class ScreenReaderTests
         return new ImageFrame(pixels, width, height);
     }
 
-    public static IEnumerable<object[]> BattleAttackLootCases()
+    public static IEnumerable<object[]> BattleLootCases()
     {
-        foreach (var entry in ScreenFixtures.ValuedEntries(BattleAttackCategory))
+        foreach (var entry in ScreenFixtures.ValuedEntries(BattleLootCategory))
         {
             yield return
             [
@@ -318,7 +425,7 @@ public sealed class ScreenReaderTests
         }
     }
 
-    private static Rectangle BattleAttackTarget(string field) =>
+    private static Rectangle BattleLootTarget(string field) =>
         field switch
         {
             "gold" => ScreenCatalog.VillageGold,
@@ -326,6 +433,6 @@ public sealed class ScreenReaderTests
             _ => ScreenCatalog.VillageDarkElixir,
         };
 
-    private static ImageFrame LoadBattleAttack(string image, string field) =>
-        ScreenFixtures.Load(BattleAttackCategory, image, field);
+    private static ImageFrame LoadBattleLoot(string image, string field) =>
+        ScreenFixtures.Load(BattleLootCategory, image, field);
 }

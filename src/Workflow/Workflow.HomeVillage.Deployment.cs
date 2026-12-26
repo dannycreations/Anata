@@ -56,7 +56,6 @@ internal sealed partial class HomeVillageWorkflow
         public bool NeedsFramePolling { get; } = needsFramePolling;
         public Stopwatch Timer { get; } = Stopwatch.StartNew();
         public long PausedBaselineMs { get; } = pausedBaselineMs;
-        public Stopwatch? PopupTimer { get; set; }
         public long CachedDamage { get; set; }
         public long LastExpensiveCheckMs { get; set; } = -BattleOptionsHandler.CheckThrottleMs;
     }
@@ -439,12 +438,12 @@ internal sealed partial class HomeVillageWorkflow
             return 0;
         }
 
-        bool? wonOneStarCache = null;
-        bool? wonTwoStarCache = null;
+        bool? battleStar1Cache = null;
+        bool? battleStar2Cache = null;
         bool HasOneStar() =>
-            wonOneStarCache ??= Vision.MatchPixels(waitFrame, ScreenCatalog.WonOneStar);
+            battleStar1Cache ??= Vision.MatchPixels(waitFrame, ScreenCatalog.BattleStar1);
         bool HasTwoStars() =>
-            wonTwoStarCache ??= Vision.MatchPixels(waitFrame, ScreenCatalog.WonTwoStar);
+            battleStar2Cache ??= Vision.MatchPixels(waitFrame, ScreenCatalog.BattleStar2);
 
         var rawDamageText =
             wait.NeedsDamage && expensiveDue
@@ -510,25 +509,10 @@ internal sealed partial class HomeVillageWorkflow
         var townHallDestroyed = false;
         if (wait.Conditions.BreakOnTownHall || wait.Conditions.BreakOnTownHallAndSiege)
         {
-            var wonOneStar = HasOneStar();
-            var wonTwoStar = HasTwoStars();
-            var centralStarPopup = ScreenCatalog.IsCentralStarPopupVisible(waitFrame);
-            if (centralStarPopup)
-            {
-                if (damage < 50 || wonOneStar)
-                {
-                    townHallDestroyed = true;
-                }
-                else if (wait.PopupTimer is null || wait.PopupTimer.ElapsedMilliseconds > 1500)
-                {
-                    wait.PopupTimer = Stopwatch.StartNew();
-                }
-                else if (wait.PopupTimer.ElapsedMilliseconds > 500)
-                {
-                    townHallDestroyed = true;
-                }
-            }
-            else if ((wonOneStar && damage < 50) || wonTwoStar)
+            var battleStar1 = HasOneStar();
+            var battleStar2 = HasTwoStars();
+
+            if ((battleStar1 && damage < 50) || battleStar2)
             {
                 townHallDestroyed = true;
             }
@@ -536,7 +520,7 @@ internal sealed partial class HomeVillageWorkflow
             if (townHallDestroyed)
             {
                 ctx.Logger.Debug(
-                    $"townHallDestroyed=true elapsedMs={elapsedMs} damage={damage}% damageOcr='{rawDamageText}' won1={wonOneStar} won2={wonTwoStar} starPopup={centralStarPopup}"
+                    $"townHallDestroyed=true elapsedMs={elapsedMs} damage={damage}% damageOcr='{rawDamageText}' won1={battleStar1} won2={battleStar2}"
                 );
             }
         }
@@ -561,24 +545,28 @@ internal sealed partial class HomeVillageWorkflow
 
         if (ctx.Config.StopAtkNoResources && expensiveDue)
         {
-            var waitGold = Reader.ReadLoot(waitFrame, ScreenCatalog.WaitGold, cancellationToken);
-            if (waitGold.Valid && waitGold.Value == 0)
+            var battleGold = Reader.ReadLoot(
+                waitFrame,
+                ScreenCatalog.BattleGold,
+                cancellationToken
+            );
+            if (battleGold.Valid && battleGold.Value == 0)
             {
-                var waitElixir = Reader.ReadLoot(
+                var battleElixir = Reader.ReadLoot(
                     waitFrame,
-                    ScreenCatalog.WaitElixir,
+                    ScreenCatalog.BattleElixir,
                     cancellationToken
                 );
-                if (waitElixir.Valid && waitElixir.Value == 0)
+                if (battleElixir.Valid && battleElixir.Value == 0)
                 {
-                    var waitDark = Reader.ReadLoot(
+                    var battleDark = Reader.ReadLoot(
                         waitFrame,
-                        ScreenCatalog.WaitDarkElixir,
+                        ScreenCatalog.BattleDarkElixir,
                         cancellationToken
                     );
-                    var darkDepleted = waitDark.Valid
-                        ? waitDark.Value == 0
-                        : !Vision.MatchPixels(waitFrame, ScreenCatalog.EnemyDarkElixir);
+                    var darkDepleted = battleDark.Valid
+                        ? battleDark.Value == 0
+                        : !Vision.MatchPixels(waitFrame, ScreenCatalog.BattleHasDarkElixir);
                     if (darkDepleted)
                     {
                         return RequestEarlyEnd(

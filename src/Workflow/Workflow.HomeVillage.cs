@@ -112,6 +112,7 @@ internal sealed partial class HomeVillageWorkflow(BattleOptionsHandler battleOpt
         var entryFrameFresh = true;
         if (_battle is null)
         {
+            ctx.LastDamage = null;
             if (!_baseAccepted)
             {
                 // Started mid-battle without scouting (EndBattleButton visible, NextButton absent):
@@ -446,9 +447,9 @@ internal sealed partial class HomeVillageWorkflow(BattleOptionsHandler battleOpt
             ctx.Config.StopAtkPctHigherEnable || ctx.Config.StopAtkPctNoChangeEnable;
 
         var starExitReason =
-            ctx.Config.StopAtkTwoStars && Vision.MatchPixels(frame, ScreenCatalog.WonTwoStar)
+            ctx.Config.StopAtkTwoStars && Vision.MatchPixels(frame, ScreenCatalog.BattleStar2)
                 ? "2 stars reached"
-            : ctx.Config.StopAtkOneStar && Vision.MatchPixels(frame, ScreenCatalog.WonOneStar)
+            : ctx.Config.StopAtkOneStar && Vision.MatchPixels(frame, ScreenCatalog.BattleStar1)
                 ? "1 star reached"
             : null;
         if (starExitReason is not null)
@@ -486,7 +487,7 @@ internal sealed partial class HomeVillageWorkflow(BattleOptionsHandler battleOpt
                 needsLootReads
                 && (
                     initialDarkRead.Valid
-                    || Vision.MatchPixels(frame, ScreenCatalog.EnemyDarkElixir)
+                    || Vision.MatchPixels(frame, ScreenCatalog.BattleHasDarkElixir)
                 );
             monitor.Gold = gold;
             monitor.Elixir = elixir;
@@ -577,6 +578,7 @@ internal sealed partial class HomeVillageWorkflow(BattleOptionsHandler battleOpt
         {
             monitor.DamageText = damageText;
             monitor.Damage = damage;
+            ctx.LastDamage = damage;
         }
 
         var lootReset = lootChanged && ctx.Config.StopAtkNoLootEnable;

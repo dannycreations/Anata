@@ -34,41 +34,6 @@ internal static partial class ScreenCatalog
             AttackBarRegion
         );
 
-    public static bool IsCentralStarPopupVisible(ImageFrame frame)
-    {
-        var centerX = frame.Width / 2;
-        var centerY = frame.Height / 2;
-        var (rgb, tolerance) = CentralStarPopupColor;
-        return Vision.MatchesPixel(
-                frame,
-                centerX - CentralStarPopupOffset,
-                centerY - CentralStarPopupOffset,
-                rgb,
-                tolerance
-            )
-            && Vision.MatchesPixel(
-                frame,
-                centerX - CentralStarPopupOffset,
-                centerY + CentralStarPopupOffset,
-                rgb,
-                tolerance
-            )
-            && Vision.MatchesPixel(
-                frame,
-                centerX + CentralStarPopupOffset,
-                centerY + CentralStarPopupOffset,
-                rgb,
-                tolerance
-            )
-            && Vision.MatchesPixel(
-                frame,
-                centerX + CentralStarPopupOffset,
-                centerY - CentralStarPopupOffset,
-                rgb,
-                tolerance
-            );
-    }
-
     public static bool HeroHealthIsGreen(ImageFrame frame, int heroIndex, int heroCenterX)
     {
         if (heroIndex < 0 || heroIndex >= HeroHealthChecks.Length)

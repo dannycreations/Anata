@@ -382,10 +382,6 @@ internal static partial class ScreenCatalog
         Click: new(new Rectangle(365, 547, 130, 48))
     );
 
-    public static readonly VisionSpec EnemyDarkElixir = new(
-        Pixels: [new([new PixelPoint(33, 143, 0x2D2228, 10)])]
-    );
-
     public static readonly VisionSpec BattleOptionsPopup = new(
         Pixels:
         [
@@ -469,16 +465,30 @@ internal static partial class ScreenCatalog
         Click: new(new Rectangle(798, 476, 47, 49), 120)
     );
 
-    private const int CentralStarPopupOffset = 2;
-
-    private static readonly (int Rgb, int Tolerance) CentralStarPopupColor = (0xC0C4C0, 20);
-
-    public static readonly VisionSpec WonOneStar = new(
+    public static readonly VisionSpec BattleStar1 = new(
         Pixels: [new([new PixelPoint(714, 598, 0xCED8E4, 20)])]
     );
-
-    public static readonly VisionSpec WonTwoStar = new(
+    public static readonly VisionSpec BattleStar2 = new(
         Pixels: [new([new PixelPoint(739, 598, 0xC3CEDF, 20)])]
+    );
+    public static readonly VisionSpec BattleHasDarkElixir = new(
+        Pixels: [new([new PixelPoint(33, 143, 0x2D2228, 10)])]
+    );
+
+    public static readonly VisionSpec EndBattleStar1 = new(
+        Pixels: [new([new PixelPoint(325, 180, 0xD9E0EA, 25)])]
+    );
+    public static readonly VisionSpec EndBattleStar2 = new(
+        Pixels: [new([new PixelPoint(398, 180, 0xD3DCE9, 25)])]
+    );
+    public static readonly VisionSpec EndBattleStar3 = new(
+        Pixels: [new([new PixelPoint(534, 180, 0xD9E0EA, 25)])]
+    );
+    public static readonly VisionSpec EndBattleHasDarkElixir = new(
+        Pixels: [new([new PixelPoint(478, 426, 0x312133, 20)])]
+    );
+    public static readonly VisionSpec EndBattleBonusHasDarkElixir = new(
+        Pixels: [new([new PixelPoint(762, 433, 0x5C4866, 20)])]
     );
 
     private static readonly (int Y, int Offset, int Green, int Tolerance)[] HeroHealthChecks =

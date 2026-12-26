@@ -1,3 +1,5 @@
+using System.Drawing;
+using System.Globalization;
 using Anata.Catalog;
 using Anata.Core;
 
@@ -30,14 +32,18 @@ internal static class EndBattleHandler
                 "EndBattleScene",
                 WorkflowPriority.EndBattle,
                 ctx => Vision.MatchPixels(ctx.Frame, ScreenCatalog.EndBattleScene),
-                (ctx, ct) =>
-                    DismissEndScreenAsync(
-                        ctx,
-                        engine,
-                        ScreenCatalog.EndBattleScene,
-                        "Dismissing end-of-battle screen",
-                        ct
-                    )
+                async (ctx, ct) =>
+                {
+                    await ReportEndBattleAsync(ctx, ct).ConfigureAwait(false);
+                    return await DismissEndScreenAsync(
+                            ctx,
+                            engine,
+                            ScreenCatalog.EndBattleScene,
+                            "Dismissing end-of-battle screen",
+                            ct
+                        )
+                        .ConfigureAwait(false);
+                }
             )
         );
         engine.Register(
@@ -55,6 +61,24 @@ internal static class EndBattleHandler
                     )
             )
         );
+    }
+
+    private static async Task ReportEndBattleAsync(
+        WorkflowContext ctx,
+        CancellationToken cancellationToken
+    )
+    {
+        var report = await EndBattleReport
+            .ReadAsync(ct => ctx.Vision.CaptureAsync(ct), cancellationToken)
+            .ConfigureAwait(false);
+
+        if (report is null)
+        {
+            ctx.Logger.Warn("Could not read the Home Village end battle report");
+            return;
+        }
+
+        EndBattleReport.Log(ctx.Logger, report, ctx.LastDamage);
     }
 
     private static async Task<int> DismissEndScreenAsync(
@@ -78,4 +102,170 @@ internal static class EndBattleHandler
         engine.ResetCycleState();
         return WorkflowEngine.PollMs;
     }
+}
+
+internal sealed record EndBattleResult(
+    long Gold,
+    long Elixir,
+    long? DarkElixir,
+    int Stars,
+    long BonusPercent,
+    long? BonusGold,
+    long? BonusElixir,
+    long? BonusDarkElixir
+);
+
+internal static class EndBattleReport
+{
+    private const int RetryDelayMs = 250;
+    private const int ReadTimeoutMs = 5_000;
+
+    public static async Task<EndBattleResult?> ReadAsync(
+        Func<CancellationToken, Task<ImageFrame>> capture,
+        CancellationToken cancellationToken,
+        TimeSpan? timeout = null
+    )
+    {
+        var deadline = DateTime.UtcNow + (timeout ?? TimeSpan.FromMilliseconds(ReadTimeoutMs));
+        while (true)
+        {
+            var frame = await capture(cancellationToken).ConfigureAwait(false);
+            if (TryRead(frame, out var report))
+            {
+                return report;
+            }
+
+            if (DateTime.UtcNow >= deadline)
+            {
+                return null;
+            }
+
+            await Task.Delay(RetryDelayMs, cancellationToken).ConfigureAwait(false);
+        }
+    }
+
+    public static bool TryRead(ImageFrame frame, out EndBattleResult report)
+    {
+        if (!TryReadCore(frame, out var gold, out var elixir, out var stars))
+        {
+            report = null!;
+            return false;
+        }
+
+        var darkElixir = ReadOptionalLoot(frame);
+        var bonusPercent = Reader.ReadBonusPercent(frame, ScreenCatalog.EndBattleBonusPercent);
+        long? bonusGold = null;
+        long? bonusElixir = null;
+        long? bonusDarkElixir = null;
+
+        if (bonusPercent > 0)
+        {
+            var readBonusGold = Reader.ReadLoot(frame, ScreenCatalog.EndBattleBonusGold);
+            var readBonusElixir = Reader.ReadLoot(frame, ScreenCatalog.EndBattleBonusElixir);
+            if (readBonusGold.Valid && readBonusElixir.Valid)
+            {
+                bonusGold = readBonusGold.Value;
+                bonusElixir = readBonusElixir.Value;
+
+                if (Vision.MatchPixels(frame, ScreenCatalog.EndBattleBonusHasDarkElixir))
+                {
+                    var readBonusDark = Reader.ReadLoot(
+                        frame,
+                        ScreenCatalog.EndBattleBonusDarkElixir
+                    );
+                    if (readBonusDark.Valid)
+                    {
+                        bonusDarkElixir = readBonusDark.Value;
+                    }
+                }
+            }
+        }
+
+        report = new EndBattleResult(
+            gold,
+            elixir,
+            darkElixir,
+            stars,
+            bonusPercent,
+            bonusGold,
+            bonusElixir,
+            bonusDarkElixir
+        );
+        return true;
+    }
+
+    public static void Log(Logger logger, EndBattleResult report, long? damage)
+    {
+        logger.Info(
+            $"End battle: stars={report.Stars}, "
+                + $"loot G={Format(report.Gold)} E={Format(report.Elixir)} "
+                + $"DE={FormatOptional(report.DarkElixir)}"
+                + (damage is { } value ? $" damage={value}%" : string.Empty)
+        );
+
+        if (report.BonusPercent <= 0)
+        {
+            return;
+        }
+
+        logger.Info(
+            $"Bonus: {report.BonusPercent}% "
+                + $"G={FormatOptional(report.BonusGold)} "
+                + $"E={FormatOptional(report.BonusElixir)} "
+                + $"DE={FormatOptional(report.BonusDarkElixir)}"
+        );
+    }
+
+    private static bool TryReadCore(ImageFrame frame, out long gold, out long elixir, out int stars)
+    {
+        var goldRead = Reader.ReadLoot(frame, ScreenCatalog.EndBattleGold);
+        var elixirRead = Reader.ReadLoot(frame, ScreenCatalog.EndBattleElixir);
+        gold = goldRead.Value;
+        elixir = elixirRead.Value;
+
+        if (!goldRead.Valid || !elixirRead.Valid)
+        {
+            stars = 0;
+            return false;
+        }
+
+        stars = CountStars(frame);
+        return true;
+    }
+
+    private static long? ReadOptionalLoot(ImageFrame frame)
+    {
+        if (!Vision.MatchPixels(frame, ScreenCatalog.EndBattleHasDarkElixir))
+        {
+            return null;
+        }
+
+        var read = Reader.ReadLoot(frame, ScreenCatalog.EndBattleDarkElixir);
+        return read.Valid ? read.Value : null;
+    }
+
+    private static int CountStars(ImageFrame frame)
+    {
+        var stars = 0;
+        if (Vision.MatchPixels(frame, ScreenCatalog.EndBattleStar1))
+        {
+            stars++;
+        }
+
+        if (Vision.MatchPixels(frame, ScreenCatalog.EndBattleStar2))
+        {
+            stars++;
+        }
+
+        if (Vision.MatchPixels(frame, ScreenCatalog.EndBattleStar3))
+        {
+            stars++;
+        }
+
+        return stars;
+    }
+
+    private static string Format(long value) => value.ToString("N0", CultureInfo.InvariantCulture);
+
+    private static string FormatOptional(long? value) => value is { } number ? Format(number) : "-";
 }

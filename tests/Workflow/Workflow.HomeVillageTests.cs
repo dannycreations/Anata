@@ -95,7 +95,7 @@ public sealed class WorkflowHomeVillageTests
         // Start directly in an active battle (EndBattleButton only, no NextButton) with 1 star won.
         var (battleTick, _) = await harness.StepAsync(
             ScreenCatalog.EndBattleButton,
-            ScreenCatalog.WonOneStar
+            ScreenCatalog.BattleStar1
         );
         Assert.Equal("HomeVillageBattle", battleTick?.Name);
         Assert.True(homeVillage.IsBattleActive);

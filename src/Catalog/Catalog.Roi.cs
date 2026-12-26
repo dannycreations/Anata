@@ -25,20 +25,22 @@ internal static partial class ScreenCatalog
     public const int QuantityMarkerHalfWidth = 40;
 
     public static Rectangle VillageGold => new(48, 69, 100, 20);
-
     public static Rectangle VillageElixir => new(48, 98, 100, 20);
-
     public static Rectangle VillageDarkElixir => new(48, 128, 90, 20);
+    public static Rectangle VillageBuilder => new(753, 600, 40, 18);
 
-    public static Rectangle WaitGold => new(45, 68, 90, 20);
+    public static Rectangle BattleGold => new(45, 68, 90, 20);
+    public static Rectangle BattleElixir => new(45, 98, 90, 20);
+    public static Rectangle BattleDarkElixir => new(45, 128, 75, 20);
+    public static Rectangle BattleDamage => new(780, 587, 66, 20);
 
-    public static Rectangle WaitElixir => new(45, 98, 90, 20);
-
-    public static Rectangle WaitDarkElixir => new(45, 128, 75, 20);
-
-    public static Rectangle BuildersRegion => new(753, 600, 40, 18);
-
-    public static Rectangle DamageRegion => new(780, 587, 66, 20);
+    public static Rectangle EndBattleGold => new(320, 330, 138, 22);
+    public static Rectangle EndBattleElixir => new(320, 371, 138, 22);
+    public static Rectangle EndBattleDarkElixir => new(350, 412, 108, 22);
+    public static Rectangle EndBattleBonusPercent => new(653, 330, 48, 20);
+    public static Rectangle EndBattleBonusGold => new(660, 363, 88, 20);
+    public static Rectangle EndBattleBonusElixir => new(660, 394, 88, 20);
+    public static Rectangle EndBattleBonusDarkElixir => new(695, 426, 73, 20);
 
     public static Rectangle CollectorSearchRegion => new(0, 60, 860, 505);
 

@@ -219,7 +219,7 @@ internal sealed partial class HomeVillageWorkflow
         if (
             needsDark
             && !darkRead.Valid
-            && Vision.MatchPixels(frame, ScreenCatalog.EnemyDarkElixir)
+            && Vision.MatchPixels(frame, ScreenCatalog.BattleHasDarkElixir)
         )
         {
             await RecordWaitAsync(ctx, "unreadable dark elixir OCR", cancellationToken)
