@@ -6,8 +6,9 @@ namespace Anata.Workflow;
 
 internal sealed class ChestHandler
 {
-    private const int ChestTimeoutMs = 10_000;
-    private const int ChestPollDelayMs = 1000;
+    private const int ChestTimeoutMs = 30_000;
+    private const int ChestTapDelayMs = 500;
+    private const int ChestWaitDelayMs = 1000;
 
     private enum ChestKind
     {
@@ -19,7 +20,6 @@ internal sealed class ChestHandler
     private string? _activeName;
     private int _taps;
     private Stopwatch? _openTimer;
-    private Stopwatch? _missingSince;
 
     public bool IsActive => _activeChest is not null;
 
@@ -74,7 +74,6 @@ internal sealed class ChestHandler
         _activeName = null;
         _taps = 0;
         _openTimer = null;
-        _missingSince = null;
     }
 
     private void RegisterReward(
@@ -115,30 +114,25 @@ internal sealed class ChestHandler
                     if (_activeChest != kind)
                     {
                         Reset();
-                        _activeChest = kind;
-                        _activeName = displayName;
                     }
-
-                    _missingSince = null;
-                    if (_openTimer?.ElapsedMilliseconds >= ChestTimeoutMs)
+                    else if (_openTimer?.ElapsedMilliseconds >= ChestTimeoutMs)
                     {
-                        ctx.Logger.Warn(
-                            $"Timed out opening {displayName} limit={ChestTimeoutMs / 1000}s taps={_taps}"
-                        );
-                        Reset();
-                        return 0;
+                        return await RestartOnTimeoutAsync(ctx, displayName, ct)
+                            .ConfigureAwait(false);
                     }
 
                     await ctx.Vision.ClickAsync(spec, ct).ConfigureAwait(false);
-                    if (_taps == 0)
+                    if (_activeChest != kind)
                     {
+                        _activeChest = kind;
+                        _activeName = displayName;
                         _openTimer = Stopwatch.StartNew();
                         ctx.Logger.Info($"Opening {displayName}");
                     }
 
                     _taps++;
                     ctx.Logger.Debug($"chest='{displayName}' tap={_taps}");
-                    return ChestPollDelayMs;
+                    return ChestTapDelayMs;
                 }
             )
         );
@@ -146,27 +140,24 @@ internal sealed class ChestHandler
     private Task<int> HandleActiveChestMissingAsync(
         WorkflowContext ctx,
         CancellationToken cancellationToken
+    ) =>
+        _openTimer?.ElapsedMilliseconds >= ChestTimeoutMs
+            ? RestartOnTimeoutAsync(ctx, _activeName ?? "chest", cancellationToken)
+            : Task.FromResult(ChestWaitDelayMs);
+
+    private async Task<int> RestartOnTimeoutAsync(
+        WorkflowContext ctx,
+        string name,
+        CancellationToken cancellationToken
     )
     {
-        _missingSince ??= Stopwatch.StartNew();
-        if (_missingSince.ElapsedMilliseconds >= ChestTimeoutMs)
-        {
-            ctx.Logger.Warn(
-                $"Timed out waiting for {_activeName ?? "chest"} reward limit={ChestTimeoutMs / 1000}s"
-            );
-            Reset();
-            return Task.FromResult(0);
-        }
-
-        if (_openTimer?.ElapsedMilliseconds >= ChestTimeoutMs)
-        {
-            ctx.Logger.Warn(
-                $"Timed out opening {_activeName ?? "chest"} limit={ChestTimeoutMs / 1000}s taps={_taps}"
-            );
-            Reset();
-            return Task.FromResult(0);
-        }
-
-        return Task.FromResult(ChestPollDelayMs);
+        var taps = _taps;
+        Reset();
+        await ctx.RestartGameAsync(
+                $"Timed out opening {name} limit={ChestTimeoutMs / 1000}s taps={taps}",
+                cancellationToken
+            )
+            .ConfigureAwait(false);
+        return 0;
     }
 }
