@@ -334,7 +334,7 @@ internal sealed class ProfileView : UserControl
 
 internal sealed class CreateProfileDialog : Form
 {
-    private readonly System.ComponentModel.Container _components = new();
+    private readonly ToolTip _tips = new();
     private readonly TextBox _nameBox;
 
     public CreateProfileDialog()
@@ -349,10 +349,8 @@ internal sealed class CreateProfileDialog : Form
         Font = ClassicTheme.UiFont;
         AutoScaleMode = AutoScaleMode.Font;
 
-        var tips = new ToolTip(_components);
-
         var prompt = ClassicTheme.MakeLabel(
-            tips,
+            _tips,
             "Profile name (folder under Profiles\\):",
             "Name of the new folder under Profiles. Invalid folder characters are replaced with '_'."
         );
@@ -360,23 +358,23 @@ internal sealed class CreateProfileDialog : Form
         Controls.Add(prompt);
 
         _nameBox = ClassicTheme.MakeTextBox(
-            tips,
+            _tips,
             "Profile name. Spaces are trimmed; characters such as \\ / : * ? \" < > | become '_'."
         );
         _nameBox.Location = new Point(12, 34);
         _nameBox.Size = new Size(316, 21);
         Controls.Add(_nameBox);
 
-        var hint = ClassicTheme.MakeLabel(tips, "Creates the folder with a default config.ini.");
+        var hint = ClassicTheme.MakeLabel(_tips, "Creates the folder with a default config.ini.");
         hint.Location = new Point(12, 62);
         Controls.Add(hint);
 
-        var cancel = ClassicTheme.MakeButton(tips, "Cancel", width: 84);
+        var cancel = ClassicTheme.MakeButton(_tips, "Cancel", width: 84);
         cancel.Location = new Point(244, 96);
         cancel.DialogResult = DialogResult.Cancel;
         Controls.Add(cancel);
 
-        var ok = ClassicTheme.MakeButton(tips, "Create", width: 84);
+        var ok = ClassicTheme.MakeButton(_tips, "Create", width: 84);
         ok.Location = new Point(152, 96);
         ok.DialogResult = DialogResult.OK;
         Controls.Add(ok);
@@ -392,7 +390,7 @@ internal sealed class CreateProfileDialog : Form
     {
         if (disposing)
         {
-            _components.Dispose();
+            _tips.Dispose();
         }
 
         base.Dispose(disposing);

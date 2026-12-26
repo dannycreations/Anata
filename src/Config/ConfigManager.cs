@@ -186,11 +186,6 @@ internal static class ConfigManager
             }
 
             var key = line[..separator].Trim();
-            if (key.Length == 0)
-            {
-                continue;
-            }
-
             currentSection[key.ToString()] = line[(separator + 1)..].Trim().ToString();
         }
 

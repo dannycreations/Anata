@@ -1,4 +1,3 @@
-using System.ComponentModel;
 using Anata.Gui.Profile;
 using Anata.Gui.Theme;
 
@@ -6,8 +5,7 @@ namespace Anata.Gui.Debug;
 
 internal sealed class DebugView : TabPage
 {
-    private readonly Container _components = new();
-    private readonly ToolTip _tips;
+    private readonly ToolTip _tips = new();
     private readonly List<Button> _debugButtons = [];
     private readonly DebugController _controller;
 
@@ -33,7 +31,6 @@ internal sealed class DebugView : TabPage
             AppendDebugOutput
         );
         _controller.StateChanged += (_, _) => RefreshButtons();
-        _tips = new ToolTip(_components);
         BackColor = ClassicTheme.Face;
 
         var root = new TableLayoutPanel
@@ -368,7 +365,7 @@ internal sealed class DebugView : TabPage
         if (disposing)
         {
             _controller.BeginShutdown();
-            _components.Dispose();
+            _tips.Dispose();
         }
 
         base.Dispose(disposing);

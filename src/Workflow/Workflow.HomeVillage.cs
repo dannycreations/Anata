@@ -240,7 +240,7 @@ internal sealed partial class HomeVillageWorkflow(BattleOptionsHandler battleOpt
         ctx.BattleEntered = true;
 
         ctx.Logger.Info("Zooming out Home Village battle screen");
-        await ctx.ZoomOutAsync(cancellationToken).ConfigureAwait(false);
+        var frame = await ctx.ZoomOutAsync(cancellationToken).ConfigureAwait(false);
         if (ctx.State.ShouldStop(cancellationToken))
         {
             return;
@@ -260,7 +260,7 @@ internal sealed partial class HomeVillageWorkflow(BattleOptionsHandler battleOpt
         }
 
         var script = LoadAttackScript(ctx);
-        var frame = await ctx.Vision.CaptureAsync(cancellationToken).ConfigureAwait(false);
+        frame ??= await ctx.Vision.CaptureAsync(cancellationToken).ConfigureAwait(false);
         var battle = PrepareBattleSession(ctx, phase, script, frame, cancellationToken);
         _battle = battle;
 

@@ -1,4 +1,4 @@
-using System.Drawing;
+using System.Diagnostics;
 using System.Globalization;
 using Anata.Catalog;
 using Anata.Core;
@@ -69,7 +69,11 @@ internal static class EndBattleHandler
     )
     {
         var report = await EndBattleReport
-            .ReadAsync(ct => ctx.Vision.CaptureAsync(ct), cancellationToken)
+            .ReadAsync(
+                ct => ctx.Vision.CaptureAsync(ct),
+                cancellationToken,
+                initialFrame: ctx.Frame
+            )
             .ConfigureAwait(false);
 
         if (report is null)
@@ -123,24 +127,28 @@ internal static class EndBattleReport
     public static async Task<EndBattleResult?> ReadAsync(
         Func<CancellationToken, Task<ImageFrame>> capture,
         CancellationToken cancellationToken,
-        TimeSpan? timeout = null
+        TimeSpan? timeout = null,
+        ImageFrame? initialFrame = null
     )
     {
-        var deadline = DateTime.UtcNow + (timeout ?? TimeSpan.FromMilliseconds(ReadTimeoutMs));
+        var limit = timeout ?? TimeSpan.FromMilliseconds(ReadTimeoutMs);
+        var timer = Stopwatch.StartNew();
+        var frame = initialFrame;
         while (true)
         {
-            var frame = await capture(cancellationToken).ConfigureAwait(false);
+            frame ??= await capture(cancellationToken).ConfigureAwait(false);
             if (TryRead(frame, out var report))
             {
                 return report;
             }
 
-            if (DateTime.UtcNow >= deadline)
+            if (timer.Elapsed >= limit)
             {
                 return null;
             }
 
-            await Task.Delay(RetryDelayMs, cancellationToken).ConfigureAwait(false);
+            frame = null;
+            await Vision.DelayAsync(RetryDelayMs, cancellationToken).ConfigureAwait(false);
         }
     }
 

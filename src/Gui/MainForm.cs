@@ -377,7 +377,7 @@ internal sealed class MainForm : Form
             return;
         }
 
-        if (_controller.TryStopAll(_profileView.ProfileNames))
+        if (_controller.TryStopAll())
         {
             RefreshChrome();
             return;

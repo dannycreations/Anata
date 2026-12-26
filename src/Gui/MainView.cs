@@ -1,4 +1,3 @@
-using System.ComponentModel;
 using Anata.Gui.Config;
 using Anata.Gui.Debug;
 using Anata.Gui.Log;
@@ -11,8 +10,7 @@ internal sealed class MainView : UserControl
 {
     private const int SidebarWidth = 220;
 
-    private readonly Container _components = new();
-    private readonly ToolTip _tips;
+    private readonly ToolTip _tips = new();
     private readonly Label _statusText;
     private readonly Button _startStopButton;
     private readonly Button _pauseButton;
@@ -41,7 +39,6 @@ internal sealed class MainView : UserControl
         ArgumentNullException.ThrowIfNull(configView);
         ArgumentNullException.ThrowIfNull(debugView);
 
-        _tips = new ToolTip(_components);
         _logView = logView;
         BackColor = ClassicTheme.Face;
         Font = ClassicTheme.UiFont;
@@ -210,7 +207,7 @@ internal sealed class MainView : UserControl
     {
         if (disposing)
         {
-            _components.Dispose();
+            _tips.Dispose();
         }
 
         base.Dispose(disposing);

@@ -227,13 +227,13 @@ internal sealed class VillageHandler(ElixirCartHandler elixirCart)
         }
 
         ctx.Logger.Info($"Switching from {source} to {destination}");
-        await ctx.ZoomOutAsync(cancellationToken).ConfigureAwait(false);
+        var frame = await ctx.ZoomOutAsync(cancellationToken).ConfigureAwait(false);
         if (ctx.State.ShouldStop(cancellationToken))
         {
             return 0;
         }
 
-        var frame = await ctx.Vision.CaptureAsync(cancellationToken).ConfigureAwait(false);
+        frame ??= await ctx.Vision.CaptureAsync(cancellationToken).ConfigureAwait(false);
         var boatSpec = isBuilderBaseScreen
             ? ScreenCatalog.BuilderBaseBoat
             : ScreenCatalog.HomeVillageBoat;

@@ -11,10 +11,22 @@ internal sealed class ConfigController
 
     public event EventHandler? DirtyChanged;
 
-    public bool IsDirty =>
-        _fields.Any(entry =>
-            !string.Equals(_values[entry.Name], _snapshots[entry.Name], StringComparison.Ordinal)
-        );
+    public bool IsDirty
+    {
+        get
+        {
+            for (var i = 0; i < _fields.Count; i++)
+            {
+                var name = _fields[i].Name;
+                if (!string.Equals(_values[name], _snapshots[name], StringComparison.Ordinal))
+                {
+                    return true;
+                }
+            }
+
+            return false;
+        }
+    }
 
     public void Register(ConfigField field)
     {

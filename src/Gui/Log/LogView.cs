@@ -1,4 +1,3 @@
-using System.ComponentModel;
 using Anata.Gui.Profile;
 using Anata.Gui.Theme;
 
@@ -10,8 +9,7 @@ internal sealed class LogView : TabPage
     private const int AppendTrimLength = 200_000;
     private const int AutoScrollBottomMarginLines = 2;
 
-    private readonly Container _components = new();
-    private readonly ToolTip _tips;
+    private readonly ToolTip _tips = new();
     private readonly LogController _controller;
     private readonly ComboBox _filterBox;
     private readonly TextBox _logBox;
@@ -20,7 +18,6 @@ internal sealed class LogView : TabPage
         : base("Log")
     {
         _controller = new LogController(getSelectedProfile, AppendToView, SetLinesView, ClearView);
-        _tips = new ToolTip(_components);
         BackColor = ClassicTheme.Face;
 
         var toolbar = new Panel
@@ -161,7 +158,7 @@ internal sealed class LogView : TabPage
         if (disposing)
         {
             _controller.Detach();
-            _components.Dispose();
+            _tips.Dispose();
         }
 
         base.Dispose(disposing);

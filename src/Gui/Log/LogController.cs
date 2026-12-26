@@ -347,7 +347,6 @@ internal sealed class LogController
             _lastEntry = null;
         }
 
-        session.ClearLines();
         _clearView();
     }
 

@@ -92,13 +92,13 @@ internal sealed class ElixirCartHandler
     {
         _due = false;
         ctx.Logger.Info("Zooming out to check Elixir Cart");
-        await ctx.ZoomOutAsync(cancellationToken).ConfigureAwait(false);
+        var frame = await ctx.ZoomOutAsync(cancellationToken).ConfigureAwait(false);
         if (ctx.State.ShouldStop(cancellationToken))
         {
             return false;
         }
 
-        var frame = await ctx.Vision.CaptureAsync(cancellationToken).ConfigureAwait(false);
+        frame ??= await ctx.Vision.CaptureAsync(cancellationToken).ConfigureAwait(false);
         var cartMatch = ctx.Vision.SearchBest(
             ScreenCatalog.BBElixirCartSpecs,
             frame,

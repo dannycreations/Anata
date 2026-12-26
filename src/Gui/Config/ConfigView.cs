@@ -303,11 +303,12 @@ internal sealed class ConfigView : TabPage
         var deadControls = new List<Control> { deadHeader };
         var liveControls = new List<Control> { liveHeader };
         var rowLabels = new List<Label>();
+        var enabledField = Field(nameof(AppConfig.AttackTypeEnable));
 
         var (enabledLabel, deadEnabled, liveEnabled) = AddBoolPairRow(
             grid,
             1,
-            Field(nameof(AppConfig.AttackTypeEnable)),
+            enabledField,
             "Enabled"
         );
         AddMatchTypePairRow(
@@ -369,7 +370,6 @@ internal sealed class ConfigView : TabPage
         deadEnabled.CheckedChanged += (_, _) => ApplySearchEnabled(_readOnly);
         liveEnabled.CheckedChanged += (_, _) => ApplySearchEnabled(_readOnly);
 
-        var enabledField = Field(nameof(AppConfig.AttackTypeEnable));
         _rows.Add(
             new Row(
                 () =>
@@ -563,6 +563,7 @@ internal sealed class ConfigView : TabPage
 
         group.Controls.Add(grid);
         var toggleChecks = new Dictionary<string, CheckBox>(StringComparer.Ordinal);
+        List<(string FieldName, Action Sync, Control[] Controls)> pendingRows = [];
 
         for (var index = 0; index < fields.Length; index++)
         {
@@ -584,7 +585,9 @@ internal sealed class ConfigView : TabPage
                 };
                 toggleChecks[field.Name] = check;
                 grid.Controls.Add(check, 1, index);
-                _rows.Add(new Row(() => check.Checked = _controller.GetBool(field), label, check));
+                pendingRows.Add(
+                    (field.Name, () => check.Checked = _controller.GetBool(field), [label, check])
+                );
             }
             else if (field.Property.PropertyType == typeof(int))
             {
@@ -599,12 +602,12 @@ internal sealed class ConfigView : TabPage
                 );
                 BindNumericChanged(numeric, maxValue, value => _controller.SetInt(field, value));
                 grid.Controls.Add(numeric, 1, index);
-                AddRowWithOptionalToggle(
-                    toggleChecks,
-                    field.Name,
-                    () => numeric.Value = Math.Clamp(_controller.GetInt(field), 0, maxValue),
-                    label,
-                    numeric
+                pendingRows.Add(
+                    (
+                        field.Name,
+                        () => numeric.Value = Math.Clamp(_controller.GetInt(field), 0, maxValue),
+                        [label, numeric]
+                    )
                 );
             }
             else
@@ -637,13 +640,12 @@ internal sealed class ConfigView : TabPage
                     cellPanel.Controls.Add(text);
                     cellPanel.Controls.Add(browse);
                     grid.Controls.Add(cellPanel, 1, index);
-                    AddRowWithOptionalToggle(
-                        toggleChecks,
-                        field.Name,
-                        () => text.Text = _controller.GetValue(field),
-                        label,
-                        text,
-                        browse
+                    pendingRows.Add(
+                        (
+                            field.Name,
+                            () => text.Text = _controller.GetValue(field),
+                            [label, text, browse]
+                        )
                     );
                 }
                 else
@@ -651,15 +653,18 @@ internal sealed class ConfigView : TabPage
                     text.Anchor = AnchorStyles.Left | AnchorStyles.Right;
                     text.Margin = new Padding(0, 1, 0, 1);
                     grid.Controls.Add(text, 1, index);
-                    AddRowWithOptionalToggle(
-                        toggleChecks,
-                        field.Name,
-                        () => text.Text = _controller.GetValue(field),
-                        label,
-                        text
+                    pendingRows.Add(
+                        (field.Name, () => text.Text = _controller.GetValue(field), [label, text])
                     );
                 }
             }
+        }
+
+        // Resolve toggle dependencies after collecting all checkboxes so row enablement
+        // does not depend on field order in ConfigFields.All.
+        foreach (var (fieldName, sync, controls) in pendingRows)
+        {
+            AddRowWithOptionalToggle(toggleChecks, fieldName, sync, controls);
         }
 
         return group;

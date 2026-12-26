@@ -114,7 +114,7 @@ internal sealed class ProfileSession(string name, string directory) : IDisposabl
                 _directory = profileDirectory;
                 _emulatorInstance = emulatorInstance;
                 _adbSerial = adbSerial;
-                _startedAt = DateTime.Now;
+                _startedAt = DateTime.UtcNow;
                 _stopRequested = false;
                 _cancellation = cts;
                 _appState = appState;
@@ -258,6 +258,7 @@ internal sealed class ProfileSession(string name, string directory) : IDisposabl
 
     private void RaiseCycleReturnedHome()
     {
+        ClearLines();
         try
         {
             CycleReturnedHome?.Invoke(this);
@@ -559,27 +560,35 @@ internal sealed class ProfileController : IDisposable
 
     public ActionState GetActionState(IReadOnlyList<string> profileNames)
     {
-        var statuses = _sessions.ToDictionary(
-            pair => pair.Key,
-            pair => pair.Value.Status,
-            StringComparer.OrdinalIgnoreCase
-        );
-        return CreateActionState(statuses, profileNames);
-    }
+        var anyRunning = false;
+        var anyPaused = false;
+        var anyStopping = false;
+        foreach (var session in _sessions.Values)
+        {
+            switch (session.Status)
+            {
+                case ProfileStatus.Running:
+                    anyRunning = true;
+                    break;
+                case ProfileStatus.Paused:
+                    anyPaused = true;
+                    break;
+                case ProfileStatus.Stopping:
+                    anyStopping = true;
+                    break;
+            }
+        }
 
-    internal static ActionState CreateActionState(
-        IReadOnlyDictionary<string, ProfileStatus> statuses,
-        IReadOnlyList<string> profileNames
-    )
-    {
-        var anyRunning = statuses.Values.Contains(ProfileStatus.Running);
-        var anyPaused = statuses.Values.Contains(ProfileStatus.Paused);
-        var anyActive = anyRunning || anyPaused || statuses.Values.Contains(ProfileStatus.Stopping);
-        var canStartAny = profileNames.Any(name =>
-            !statuses.TryGetValue(name, out var status)
-            || status
-                is not (ProfileStatus.Running or ProfileStatus.Paused or ProfileStatus.Stopping)
-        );
+        var anyActive = anyRunning || anyPaused || anyStopping;
+        var canStartAny = false;
+        foreach (var name in profileNames)
+        {
+            if (!IsRunning(name))
+            {
+                canStartAny = true;
+                break;
+            }
+        }
 
         return new ActionState(canStartAny, anyActive, anyRunning, anyPaused);
     }

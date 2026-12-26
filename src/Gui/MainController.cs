@@ -215,9 +215,9 @@ internal sealed class MainController : IDisposable
         return true;
     }
 
-    public bool TryStopAll(IReadOnlyList<string> profileNames)
+    public bool TryStopAll()
     {
-        if (!_profiles.GetActionState(profileNames).ShowStopAll)
+        if (!_profiles.Sessions.Any(session => session.IsRunning))
         {
             return false;
         }
@@ -326,7 +326,7 @@ internal sealed class MainController : IDisposable
         selectedName is not null
         && _profiles.TryGetSession(selectedName, out var session)
         && session is { IsRunning: true, StartedAt: { } started }
-            ? FormatElapsed(DateTime.Now - started)
+            ? FormatElapsed(DateTime.UtcNow - started)
             : "-";
 
     public ActionButtonsSnapshot GetActionButtonsSnapshot(
@@ -375,7 +375,7 @@ internal sealed class MainController : IDisposable
 
     private static string FormatElapsed(TimeSpan elapsed)
     {
-        var totalSeconds = (long)elapsed.TotalSeconds;
+        var totalSeconds = Math.Max(0L, (long)elapsed.TotalSeconds);
         var hours = totalSeconds / 3600;
         var minutes = totalSeconds % 3600 / 60;
         var seconds = totalSeconds % 60;

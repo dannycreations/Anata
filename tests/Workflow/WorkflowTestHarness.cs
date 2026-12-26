@@ -1,4 +1,3 @@
-using System.Drawing;
 using Anata.Android;
 using Anata.Config;
 using Anata.Core;

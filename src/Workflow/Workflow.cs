@@ -150,11 +150,11 @@ internal sealed class WorkflowContext(
         long pausedMs = 0
     ) => State.ShouldStop(cancellationToken) || phase.HasTimedOut(pausedMs);
 
-    public async Task ZoomOutAsync(CancellationToken cancellationToken = default)
+    public async Task<ImageFrame?> ZoomOutAsync(CancellationToken cancellationToken = default)
     {
         if (State.ShouldStop(cancellationToken))
         {
-            return;
+            return null;
         }
 
         Logger.Info("Zooming out");
@@ -163,7 +163,7 @@ internal sealed class WorkflowContext(
         {
             if (State.ShouldStop(cancellationToken))
             {
-                return;
+                return null;
             }
 
             var (performed, _, _, _, _) = await RunZoomGestureAsync(
@@ -175,7 +175,7 @@ internal sealed class WorkflowContext(
             if (!performed)
             {
                 Logger.Debug($"Aborted during initial gesture {simple}/2");
-                return;
+                return null;
             }
 
             if (simple < 2)
@@ -192,7 +192,7 @@ internal sealed class WorkflowContext(
         {
             if (State.ShouldStop(cancellationToken))
             {
-                return;
+                return null;
             }
 
             await Vision.DelayAsync(ZoomOutLoopDelayMs, cancellationToken).ConfigureAwait(false);
@@ -212,7 +212,7 @@ internal sealed class WorkflowContext(
                 Logger.Debug(
                     $"Aborted during verification gesture {iteration + 1}/{ZoomExitCount}"
                 );
-                return;
+                return null;
             }
 
             if (stable)
@@ -220,13 +220,14 @@ internal sealed class WorkflowContext(
                 Logger.Debug(
                     $"Zoom-out settled verify={iteration + 1}/{ZoomExitCount} meanDiff={meanDiff:0.00} threshold=2.00 samples={samples}"
                 );
-                return;
+                return after;
             }
         }
 
         Logger.Warn(
             $"Zoom-out did not stabilize after {ZoomExitCount} verification gestures lastMeanDiff={lastMeanDiff:0.00} threshold=2.00; continuing"
         );
+        return null;
     }
 
     private async Task<(
@@ -469,13 +470,8 @@ internal sealed class WorkflowEngine
     {
         _consecutiveModalTicks = 0;
         _recoveryAttempts = 0;
-        _unmatchedTimer = null;
-        _lastAliveCheck = null;
-        _lastUnmatchedLogMs = 0;
-        _deadChecks = 0;
-        _mainScreenWaitAttempts = 0;
         _mainScreenRelaunches = 0;
-        _loggedWaiting = false;
+        ResetUnmatchedTimers();
     }
 
     internal ScreenRule? MatchRule(WorkflowContext ctx)
