@@ -1,4 +1,5 @@
 using System.Drawing;
+using System.Globalization;
 using Anata.Android;
 using Anata.Catalog;
 using Anata.Config;
@@ -743,6 +744,84 @@ public sealed class WorkflowHomeVillageTests
         Assert.Contains(both, point => point.X > center.X);
         Assert.Contains(both, point => point.Y < center.Y);
         Assert.Contains(both, point => point.Y > center.Y);
+    }
+
+    [Fact]
+    public void ApplyRandomAndClampDetailed_AndFormatTapCoordinates_ReportsBaseRandomAndClamp()
+    {
+        var center = DropGeometry.CenterPoint;
+        var inside = DropGeometry.HomeVillageEdges.ApplyRandomAndClampDetailed(
+            center.X,
+            center.Y,
+            new Random(1),
+            rangeX: 0,
+            rangeY: 0
+        );
+        Assert.Equal(center, inside.Base);
+        Assert.Equal(Point.Empty, inside.RandomOffset);
+        Assert.Equal(center, inside.Clamp);
+        Assert.Equal(
+            $"base=({center.X},{center.Y}) random=(0,0) clamp=({center.X},{center.Y})",
+            DropGeometry.FormatTapCoordinates(in inside)
+        );
+
+        var diagonalOutside = DropGeometry.HomeVillageEdges.ApplyRandomAndClampDetailed(
+            215,
+            154,
+            new Random(1),
+            rangeX: 0,
+            rangeY: 0
+        );
+        Assert.Equal(new Point(215, 154), diagonalOutside.Base);
+        Assert.Equal(new Point(229, 172), diagonalOutside.Clamp);
+        Assert.Equal(
+            "base=(215,154) random=(0,0) clamp=(229,172)",
+            DropGeometry.FormatTapCoordinates(in diagonalOutside)
+        );
+
+        var bottomOutside = DropGeometry.HomeVillageEdges.ApplyRandomAndClampDetailed(
+            430,
+            620,
+            new Random(1),
+            rangeX: 0,
+            rangeY: 0
+        );
+        Assert.Equal(new Point(430, 620), bottomOutside.Base);
+        Assert.Equal(new Point(430, ScreenCatalog.AttackBarProtectY), bottomOutside.Clamp);
+        Assert.Equal(
+            "base=(430,620) random=(0,0) clamp=(430,615)",
+            DropGeometry.FormatTapCoordinates(in bottomOutside)
+        );
+
+        var random = new Random(7);
+        var sawClamped = false;
+        for (var i = 0; i < 100 && !sawClamped; i++)
+        {
+            var details = DropGeometry.HomeVillageEdges.ApplyRandomAndClampDetailed(
+                430,
+                ScreenCatalog.AttackBarProtectY,
+                random,
+                rangeX: 4,
+                rangeY: 4
+            );
+            var randomized = new Point(
+                details.Base.X + details.RandomOffset.X,
+                details.Base.Y + details.RandomOffset.Y
+            );
+            Assert.Equal(DropGeometry.HomeVillageEdges.ClampInside(randomized), details.Clamp);
+            if (details.Clamp != randomized)
+            {
+                sawClamped = true;
+                var rx = details.RandomOffset.X.ToString("+#;-#;0", CultureInfo.InvariantCulture);
+                var ry = details.RandomOffset.Y.ToString("+#;-#;0", CultureInfo.InvariantCulture);
+                Assert.Equal(
+                    $"base=(430,615) random=({rx},{ry}) clamp=({details.Clamp.X},{details.Clamp.Y})",
+                    DropGeometry.FormatTapCoordinates(in details)
+                );
+            }
+        }
+
+        Assert.True(sawClamped);
     }
 
     [Fact]

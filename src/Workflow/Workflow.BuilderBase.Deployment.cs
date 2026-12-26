@@ -140,15 +140,15 @@ internal sealed partial class BuilderBaseWorkflow
                     return false;
                 }
 
-                var point = scenery.Edges.PickDropPoint(quarter, Random.Shared);
+                var drop = scenery.Edges.PickDropPointWithDetails(quarter, Random.Shared);
                 ctx.Logger.Debug(
-                    $"drop troop={slot.TroopKey} n={index + 1}/{slot.Quantity} quarter={quarter} target=({point.X},{point.Y})"
+                    $"drop troop={slot.TroopKey} n={index + 1}/{slot.Quantity} quarter={quarter} {DropGeometry.FormatTapCoordinates(in drop)}"
                 );
                 stageState.Phase.EnsureBattleTimerStarted();
                 await ctx
                     .Device.TapAsync(
-                        point.X,
-                        point.Y,
+                        drop.Clamp.X,
+                        drop.Clamp.Y,
                         DropGeometry.NextRandomDelayMs(Random.Shared),
                         cancellationToken
                     )

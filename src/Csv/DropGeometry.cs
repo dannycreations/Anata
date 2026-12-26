@@ -1,9 +1,12 @@
 using System.Drawing;
+using System.Globalization;
 using Anata.Android;
 using Anata.Catalog;
 using Anata.Core;
 
 namespace Anata.Csv;
+
+internal readonly record struct DropPointDetails(Point Base, Point RandomOffset, Point Clamp);
 
 internal readonly record struct MapDiamond(Point Top, Point Right, Point Bottom, Point Left)
 {
@@ -155,11 +158,14 @@ internal sealed class ExternalEdges
 
     internal bool ContainsHalfLine(string side) => _halfLines.ContainsKey(side);
 
-    public Point PickDropPoint(string quarter, Random random)
+    public Point PickDropPoint(string quarter, Random random) =>
+        PickDropPointWithDetails(quarter, random).Clamp;
+
+    internal DropPointDetails PickDropPointWithDetails(string quarter, Random random)
     {
         var (start, end) = Diamond.EdgeFor(quarter);
         var t = random.NextDouble();
-        return ApplyRandomAndClamp(
+        return ApplyRandomAndClampDetailed(
             start.X + (end.X - start.X) * t,
             start.Y + (end.Y - start.Y) * t,
             random
@@ -172,24 +178,42 @@ internal sealed class ExternalEdges
         Random random,
         int rangeX = DropGeometry.RandomPixelRange,
         int rangeY = DropGeometry.RandomPixelRange
+    ) => ApplyRandomAndClampDetailed(x, y, random, rangeX, rangeY).Clamp;
+
+    internal DropPointDetails ApplyRandomAndClampDetailed(
+        double x,
+        double y,
+        Random random,
+        int rangeX = DropGeometry.RandomPixelRange,
+        int rangeY = DropGeometry.RandomPixelRange
     )
     {
+        var basePoint = new Point(
+            (int)Math.Round(x, MidpointRounding.AwayFromZero),
+            (int)Math.Round(y, MidpointRounding.AwayFromZero)
+        );
+
+        var offsetX = 0;
+        var offsetY = 0;
         if (rangeX != 0)
         {
             var absX = Math.Abs(rangeX);
-            x += random.Next(-absX, absX + 1);
+            offsetX = random.Next(-absX, absX + 1);
+            x += offsetX;
         }
         if (rangeY != 0)
         {
             var absY = Math.Abs(rangeY);
-            y += random.Next(-absY, absY + 1);
+            offsetY = random.Next(-absY, absY + 1);
+            y += offsetY;
         }
 
-        var rounded = new Point(
+        var randomized = new Point(
             (int)Math.Round(x, MidpointRounding.AwayFromZero),
             (int)Math.Round(y, MidpointRounding.AwayFromZero)
         );
-        return ClampInside(rounded);
+        var clamp = ClampInside(randomized);
+        return new DropPointDetails(basePoint, new Point(offsetX, offsetY), clamp);
     }
 
     public Point ClampInside(Point point)
@@ -458,6 +482,12 @@ internal static class DropGeometry
 
     internal static int NextRandomDelayMs(Random random) =>
         random.Next(MinRandomDelayMs, MaxRandomDelayMs + 1);
+
+    internal static string FormatTapCoordinates(in DropPointDetails details) =>
+        string.Create(
+            CultureInfo.InvariantCulture,
+            $"base=({details.Base.X},{details.Base.Y}) random=({details.RandomOffset.X:+#;-#;0},{details.RandomOffset.Y:+#;-#;0}) clamp=({details.Clamp.X},{details.Clamp.Y})"
+        );
 
     internal static (int Down, int Up) SlicesFor(string quadrant) => QuadrantSlices[quadrant];
 

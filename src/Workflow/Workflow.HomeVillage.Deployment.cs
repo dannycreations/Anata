@@ -920,11 +920,13 @@ internal sealed partial class HomeVillageWorkflow
             var tapCount = isSpecialDrop ? 1 : target.Quantity;
             var exhausted = false;
 
-            ctx.Logger.Debug(
-                hasRandom
-                    ? $"troop={troopKey} qty={target.Quantity} vector={target.Label}[{target.Index}] base=({target.Point.X},{target.Point.Y}) random=({rangeX},{rangeY})"
-                    : $"troop={troopKey} qty={target.Quantity} vector={target.Label}[{target.Index}] base=({target.Point.X},{target.Point.Y}) random=(0,0) clamped=({fixedPoint.X},{fixedPoint.Y})"
-            );
+            if (!hasRandom)
+            {
+                var details = new DropPointDetails(target.Point, Point.Empty, fixedPoint);
+                ctx.Logger.Debug(
+                    $"troop={troopKey} qty={target.Quantity} vector={target.Label}[{target.Index}] {DropGeometry.FormatTapCoordinates(in details)}"
+                );
+            }
 
             for (var tap = 0; tap < tapCount; tap++)
             {
@@ -945,15 +947,25 @@ internal sealed partial class HomeVillageWorkflow
                     break;
                 }
 
-                var tapPoint = hasRandom
-                    ? DropGeometry.HomeVillageEdges.ApplyRandomAndClamp(
+                Point tapPoint;
+                if (hasRandom)
+                {
+                    var details = DropGeometry.HomeVillageEdges.ApplyRandomAndClampDetailed(
                         target.Point.X,
                         target.Point.Y,
                         Random.Shared,
                         rangeX,
                         rangeY
-                    )
-                    : fixedPoint;
+                    );
+                    tapPoint = details.Clamp;
+                    ctx.Logger.Debug(
+                        $"troop={troopKey} tap={tap + 1}/{tapCount} vector={target.Label}[{target.Index}] {DropGeometry.FormatTapCoordinates(in details)}"
+                    );
+                }
+                else
+                {
+                    tapPoint = fixedPoint;
+                }
 
                 if (isSpecialDrop)
                 {
@@ -1511,11 +1523,13 @@ internal sealed partial class HomeVillageWorkflow
                 var exhausted = false;
                 var forceNextPreCheck = false;
 
-                ctx.Logger.Debug(
-                    hasRandom
-                        ? $"remain troop={remainSlot.TroopKey} qty={target.Quantity} vector={target.Label}[{target.Index}] base=({target.Point.X},{target.Point.Y}) random=({rangeX},{rangeY})"
-                        : $"remain troop={remainSlot.TroopKey} qty={target.Quantity} vector={target.Label}[{target.Index}] base=({target.Point.X},{target.Point.Y}) random=(0,0) clamped=({fixedPoint.X},{fixedPoint.Y})"
-                );
+                if (!hasRandom)
+                {
+                    var details = new DropPointDetails(target.Point, Point.Empty, fixedPoint);
+                    ctx.Logger.Debug(
+                        $"remain troop={remainSlot.TroopKey} qty={target.Quantity} vector={target.Label}[{target.Index}] {DropGeometry.FormatTapCoordinates(in details)}"
+                    );
+                }
 
                 for (var tap = 0; tap < target.Quantity; )
                 {
@@ -1569,15 +1583,25 @@ internal sealed partial class HomeVillageWorkflow
                         }
                     }
 
-                    var tapPoint = hasRandom
-                        ? DropGeometry.HomeVillageEdges.ApplyRandomAndClamp(
+                    Point tapPoint;
+                    if (hasRandom)
+                    {
+                        var details = DropGeometry.HomeVillageEdges.ApplyRandomAndClampDetailed(
                             target.Point.X,
                             target.Point.Y,
                             Random.Shared,
                             rangeX,
                             rangeY
-                        )
-                        : fixedPoint;
+                        );
+                        tapPoint = details.Clamp;
+                        ctx.Logger.Debug(
+                            $"remain troop={remainSlot.TroopKey} tap={tap + 1}/{target.Quantity} vector={target.Label}[{target.Index}] {DropGeometry.FormatTapCoordinates(in details)}"
+                        );
+                    }
+                    else
+                    {
+                        tapPoint = fixedPoint;
+                    }
 
                     var (tapOutcome, updatedCenter) = await TryTapNormalSlotAsync(
                             ctx,
