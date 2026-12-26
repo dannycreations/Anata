@@ -559,28 +559,29 @@ internal sealed class ProfileController : IDisposable
 
     public ActionState GetActionState(IReadOnlyList<string> profileNames)
     {
-        var anyActive = false;
-        var anyRunning = false;
-        var anyPaused = false;
-        foreach (var session in _sessions.Values)
-        {
-            var status = session.Status;
-            if (status is ProfileStatus.Running or ProfileStatus.Paused or ProfileStatus.Stopping)
-            {
-                anyActive = true;
-                if (status == ProfileStatus.Running)
-                {
-                    anyRunning = true;
-                }
-                else if (status == ProfileStatus.Paused)
-                {
-                    anyPaused = true;
-                }
-            }
-        }
+        var statuses = _sessions.ToDictionary(
+            pair => pair.Key,
+            pair => pair.Value.Status,
+            StringComparer.OrdinalIgnoreCase
+        );
+        return CreateActionState(statuses, profileNames);
+    }
 
-        var canStartAny = profileNames.Any(name => !IsRunning(name));
-        return new ActionState(canStartAny, anyActive && !canStartAny, anyRunning, anyPaused);
+    internal static ActionState CreateActionState(
+        IReadOnlyDictionary<string, ProfileStatus> statuses,
+        IReadOnlyList<string> profileNames
+    )
+    {
+        var anyRunning = statuses.Values.Contains(ProfileStatus.Running);
+        var anyPaused = statuses.Values.Contains(ProfileStatus.Paused);
+        var anyActive = anyRunning || anyPaused || statuses.Values.Contains(ProfileStatus.Stopping);
+        var canStartAny = profileNames.Any(name =>
+            !statuses.TryGetValue(name, out var status)
+            || status
+                is not (ProfileStatus.Running or ProfileStatus.Paused or ProfileStatus.Stopping)
+        );
+
+        return new ActionState(canStartAny, anyActive, anyRunning, anyPaused);
     }
 
     public bool IsRunning(string name) =>

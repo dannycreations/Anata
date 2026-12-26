@@ -16,7 +16,7 @@ internal static class AndroidConstants
 
     public const string MinitouchAssetsDirectory = "Assets/Minitouch";
 
-    public const int DisplayFps = 20;
+    public const int DisplayFps = 23;
 
     public const int DisplayDpi = 160;
 

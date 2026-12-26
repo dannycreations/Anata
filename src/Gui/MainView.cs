@@ -106,7 +106,7 @@ internal sealed class MainView : UserControl
         );
         _startStopAllButton = MakeRunButton(
             "Start All",
-            "Start every profile that is not running, or stop every profile once all profiles are running or paused. Profiles sharing an emulator instance or ADB serial with a running one are refused and noted in their log.",
+            "Stop every running or paused profile, or start every profile that is not running when none are active. Profiles sharing an emulator instance or ADB serial with a running one are refused and noted in their log.",
             new Padding(0, 2, 3, 0),
             () => StartStopAllRequested?.Invoke(this, EventArgs.Empty)
         );

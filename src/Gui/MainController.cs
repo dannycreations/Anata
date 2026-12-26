@@ -361,8 +361,7 @@ internal sealed class MainController : IDisposable
                 && hasSelection
                 && status is ProfileStatus.Running or ProfileStatus.Paused,
             StartStopAllText: state.ShowStopAll ? "Stop All" : "Start All",
-            StartStopAllEnabled: !_closeRequested
-                && (state.ShowStopAll ? (state.AnyRunning || state.AnyPaused) : state.CanStartAny),
+            StartStopAllEnabled: !_closeRequested && (state.ShowStopAll || state.CanStartAny),
             PauseResumeAllText: state.AnyPaused && !state.AnyRunning ? "Resume All" : "Pause All",
             PauseResumeAllEnabled: !_closeRequested && (state.AnyRunning || state.AnyPaused),
             ConfigReadOnly: configReadOnly,
