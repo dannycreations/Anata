@@ -748,7 +748,7 @@ internal sealed class WorkflowEngine
         return (timer, PollMs);
     }
 
-    public static async Task TryActivateBattleSpeedAsync(
+    public static async Task<bool> TryActivateBattleSpeedAsync(
         WorkflowContext ctx,
         AttackPhase phase,
         ImageFrame frame,
@@ -766,7 +766,10 @@ internal sealed class WorkflowEngine
         {
             phase.IsBattleSpeedActivated = true;
             ctx.Logger.Info("Enabled battle speed");
+            return true;
         }
+
+        return false;
     }
 
     public static long GetPauseAdjustedElapsedMs(

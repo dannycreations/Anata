@@ -367,9 +367,15 @@ internal sealed partial class BuilderBaseWorkflow
             return 0;
         }
 
-        await WorkflowEngine
-            .TryActivateBattleSpeedAsync(ctx, stage.Phase, ctx.Frame, cancellationToken)
-            .ConfigureAwait(false);
+        if (
+            await WorkflowEngine
+                .TryActivateBattleSpeedAsync(ctx, stage.Phase, ctx.Frame, cancellationToken)
+                .ConfigureAwait(false)
+        )
+        {
+            return 0;
+        }
+
         await CheckMachineAbilityAsync(ctx, stage, ctx.Frame, cancellationToken)
             .ConfigureAwait(false);
         await CheckTroopAbilitiesAsync(ctx, stage, ctx.Frame, cancellationToken)

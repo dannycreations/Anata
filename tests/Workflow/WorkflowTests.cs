@@ -1,3 +1,4 @@
+using Anata.Catalog;
 using Anata.Config;
 using Anata.Workflow;
 using Xunit;
@@ -222,6 +223,49 @@ public sealed class WorkflowTests
         Assert.False(battlePhase.HasTimedOut(pausedMs: 500));
         Assert.True(battlePhase.HasTimedOut(pausedMs: 100));
         Assert.True(battlePhase.BattleTimedOut);
+    }
+
+    [Fact]
+    public async Task TryActivateBattleSpeedAsync_ReturnsTrueOnlyWhenActivated()
+    {
+        using var harness = new WorkflowTestHarness();
+        var phase = new AttackPhase(prepareTimeoutMs: 5000, battleTimeoutMs: 10_000);
+
+        Assert.False(
+            await WorkflowEngine.TryActivateBattleSpeedAsync(
+                harness.Context,
+                phase,
+                WorkflowTestHarness.BlankFrame(),
+                CancellationToken.None
+            )
+        );
+        Assert.False(phase.IsBattleSpeedActivated);
+        Assert.Empty(harness.Taps);
+
+        var speedFrame = WorkflowTestHarness.FrameWithSpecs(ScreenCatalog.BattleSpeedButton);
+        Assert.True(
+            await WorkflowEngine.TryActivateBattleSpeedAsync(
+                harness.Context,
+                phase,
+                speedFrame,
+                CancellationToken.None
+            )
+        );
+        Assert.True(phase.IsBattleSpeedActivated);
+        WorkflowTestHarness.AssertTappedClickTarget(
+            ScreenCatalog.BattleSpeedButton.Click!,
+            Assert.Single(harness.Taps)
+        );
+
+        Assert.False(
+            await WorkflowEngine.TryActivateBattleSpeedAsync(
+                harness.Context,
+                phase,
+                speedFrame,
+                CancellationToken.None
+            )
+        );
+        Assert.Single(harness.Taps);
     }
 
     [Fact]
