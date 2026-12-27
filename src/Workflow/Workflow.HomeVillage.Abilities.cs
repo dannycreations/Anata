@@ -12,7 +12,7 @@ internal sealed partial class HomeVillageWorkflow
     private const int WardenSuppressThresholdMs = 1000;
     private const int HeroMidDropCheckThrottleMs = 250;
     private const int HeroAbilityPostTapDelayMs = 300;
-    private const int MaxHeroCheckPopupRetries = 3;
+    private const int PopupRetryTimeoutMs = 30_000;
 
     private sealed class HeroAbilityState
     {
@@ -27,6 +27,23 @@ internal sealed partial class HomeVillageWorkflow
         public long? LastHealthCheckTimestamp { get; set; }
         public bool SuppressWardenCheck { get; set; }
     }
+
+    private static (bool CanRetry, long? PopupStartedAt) CheckPopupRetry(long? popupStartedAt)
+    {
+        if (popupStartedAt is not { } startedAt)
+        {
+            return (true, Stopwatch.GetTimestamp());
+        }
+
+        return (
+            Stopwatch.GetElapsedTime(startedAt).TotalMilliseconds < PopupRetryTimeoutMs,
+            startedAt
+        );
+    }
+
+    private static bool HasPopupRetryTimedOut(long? popupStartedAt) =>
+        popupStartedAt is { } startedAt
+        && Stopwatch.GetElapsedTime(startedAt).TotalMilliseconds >= PopupRetryTimeoutMs;
 
     private async Task<bool> CheckDueHeroesAsync(
         WorkflowContext ctx,
@@ -55,7 +72,7 @@ internal sealed partial class HomeVillageWorkflow
             return false;
         }
 
-        var remainingPopupRetries = MaxHeroCheckPopupRetries;
+        long? popupStartedAt = null;
         var anyIntercepted = false;
         var heroFrame = providedFrame;
 
@@ -83,10 +100,10 @@ internal sealed partial class HomeVillageWorkflow
 
             if (heroFrame is null)
             {
-                (heroFrame, var aborted, remainingPopupRetries) = await CaptureCleanHeroFrameAsync(
+                (heroFrame, var aborted, popupStartedAt) = await CaptureCleanHeroFrameAsync(
                         ctx,
                         battle,
-                        remainingPopupRetries,
+                        popupStartedAt,
                         logPauseOnExhaustion: true,
                         cancellationToken
                     )
@@ -98,13 +115,13 @@ internal sealed partial class HomeVillageWorkflow
             }
 
             var heroKey = CsvHeroDeployment.Names[heroIndex];
-            (var slotCenter, heroFrame, var abortedLookup, remainingPopupRetries) =
+            (var slotCenter, heroFrame, var abortedLookup, popupStartedAt) =
                 await FindHeroSlotAsync(
                         ctx,
                         battle,
                         heroKey,
                         heroFrame!,
-                        remainingPopupRetries,
+                        popupStartedAt,
                         logPauseOnExhaustion: true,
                         cancellationToken
                     )
@@ -190,11 +207,11 @@ internal sealed partial class HomeVillageWorkflow
     )
     {
         var heroes = battle.Heroes;
-        var remainingAbilityRetries = MaxHeroCheckPopupRetries;
+        long? popupStartedAt = null;
         var abilityActivated = false;
         var postTapElapsedMs = 0;
 
-        for (var attempt = 0; attempt <= MaxHeroCheckPopupRetries; attempt++)
+        while (true)
         {
             if (IsBattleAborted(ctx, battle, cancellationToken))
             {
@@ -202,10 +219,10 @@ internal sealed partial class HomeVillageWorkflow
             }
 
             ImageFrame? abilityFrame;
-            (abilityFrame, _, remainingAbilityRetries) = await CaptureCleanHeroFrameAsync(
+            (abilityFrame, _, popupStartedAt) = await CaptureCleanHeroFrameAsync(
                     ctx,
                     battle,
-                    remainingAbilityRetries,
+                    popupStartedAt,
                     logPauseOnExhaustion: false,
                     cancellationToken
                 )
@@ -215,13 +232,13 @@ internal sealed partial class HomeVillageWorkflow
                 break;
             }
 
-            (var slotCenter, abilityFrame, var abortedLookup, remainingAbilityRetries) =
+            (var slotCenter, abilityFrame, var abortedLookup, popupStartedAt) =
                 await FindHeroSlotAsync(
                         ctx,
                         battle,
                         troopKey,
                         abilityFrame!,
-                        remainingAbilityRetries,
+                        popupStartedAt,
                         logPauseOnExhaustion: false,
                         cancellationToken
                     )
@@ -239,7 +256,7 @@ internal sealed partial class HomeVillageWorkflow
 
             ctx.Logger.Info($"Triggering {troopKey} ability (script)");
             ctx.Logger.Debug(
-                $"tap=({slotCenter.Value.X},{slotCenter.Value.Y}) page={battle.AttackBar.Page} attempt={attempt + 1}/{MaxHeroCheckPopupRetries + 1}"
+                $"tap=({slotCenter.Value.X},{slotCenter.Value.Y}) page={battle.AttackBar.Page}"
             );
             var (tapOutcome, _, elapsedMs) = await TapHeroAbilityAndConfirmAsync(
                     ctx,
@@ -264,14 +281,17 @@ internal sealed partial class HomeVillageWorkflow
                 break;
             }
 
-            if (remainingAbilityRetries <= 0)
+            bool canRetry;
+            (canRetry, popupStartedAt) = CheckPopupRetry(popupStartedAt);
+            if (!canRetry)
             {
                 break;
             }
 
-            remainingAbilityRetries--;
+            var popupElapsedMs = (int)
+                Stopwatch.GetElapsedTime(popupStartedAt!.Value).TotalMilliseconds;
             ctx.Logger.Debug(
-                $"hero={troopKey} scripted ability blocked outcome={tapOutcome}; retrying"
+                $"hero={troopKey} scripted ability blocked outcome={tapOutcome} elapsedMs={popupElapsedMs} limitMs={PopupRetryTimeoutMs}; retrying"
             );
         }
 
@@ -280,10 +300,10 @@ internal sealed partial class HomeVillageWorkflow
             return (true, postTapElapsedMs);
         }
 
-        if (!abilityActivated && remainingAbilityRetries <= 0)
+        if (!abilityActivated && HasPopupRetryTimedOut(popupStartedAt))
         {
             ctx.Logger.Warn(
-                $"Gave up triggering {troopKey} scripted ability after {MaxHeroCheckPopupRetries} Battle Options interruptions"
+                $"Gave up triggering {troopKey} scripted ability after {PopupRetryTimeoutMs / 1000}s of Battle Options interruptions"
             );
         }
 
@@ -343,13 +363,13 @@ internal sealed partial class HomeVillageWorkflow
         Point? SlotCenter,
         ImageFrame? Frame,
         bool Aborted,
-        int RemainingPopupRetries
+        long? PopupStartedAt
     )> FindHeroSlotAsync(
         WorkflowContext ctx,
         BattleSession battle,
         string heroKey,
         ImageFrame frame,
-        int remainingPopupRetries,
+        long? popupStartedAt,
         bool logPauseOnExhaustion,
         CancellationToken cancellationToken
     )
@@ -364,38 +384,38 @@ internal sealed partial class HomeVillageWorkflow
             && cachedFallback == (cachedHero.Center, currentPage, popupCount)
         )
         {
-            return (cachedHero.Center, frame, Aborted: false, remainingPopupRetries);
+            return (cachedHero.Center, frame, Aborted: false, popupStartedAt);
         }
 
         var slotCenter = SearchHeroSlotCenter(ctx, heroKey, frame, cancellationToken);
         if (slotCenter is not null)
         {
             battle.Heroes.CachedSlotFallbacks.Remove(heroKey);
-            return (slotCenter, frame, Aborted: false, remainingPopupRetries);
+            return (slotCenter, frame, Aborted: false, popupStartedAt);
         }
 
         if (cachedHero is not null && cachedHero.Page != currentPage)
         {
             if (IsBattleAborted(ctx, battle, cancellationToken))
             {
-                return (null, null, Aborted: true, remainingPopupRetries);
+                return (null, null, Aborted: true, popupStartedAt);
             }
 
             await DragAttackBarAsync(ctx, battle.AttackBar, cachedHero.Page, cancellationToken)
                 .ConfigureAwait(false);
 
-            (var draggedFrame, var abortedAfterDrag, remainingPopupRetries) =
+            (var draggedFrame, var abortedAfterDrag, popupStartedAt) =
                 await CaptureCleanHeroFrameAsync(
                         ctx,
                         battle,
-                        remainingPopupRetries,
+                        popupStartedAt,
                         logPauseOnExhaustion,
                         cancellationToken
                     )
                     .ConfigureAwait(false);
             if (draggedFrame is null)
             {
-                return (null, null, Aborted: abortedAfterDrag, remainingPopupRetries);
+                return (null, null, Aborted: abortedAfterDrag, popupStartedAt);
             }
 
             frame = draggedFrame;
@@ -430,17 +450,17 @@ internal sealed partial class HomeVillageWorkflow
             }
         }
 
-        return (slotCenter, frame, Aborted: false, remainingPopupRetries);
+        return (slotCenter, frame, Aborted: false, popupStartedAt);
     }
 
     private async Task<(
         ImageFrame? Frame,
         bool Aborted,
-        int RemainingPopupRetries
+        long? PopupStartedAt
     )> CaptureCleanHeroFrameAsync(
         WorkflowContext ctx,
         BattleSession battle,
-        int remainingPopupRetries,
+        long? popupStartedAt,
         bool logPauseOnExhaustion,
         CancellationToken cancellationToken
     )
@@ -456,11 +476,11 @@ internal sealed partial class HomeVillageWorkflow
                 if (Vision.MatchPixels(captured, ScreenCatalog.EndBattleScene))
                 {
                     battle.EndBattleFrame = captured;
-                    return (null, true, remainingPopupRetries);
+                    return (null, true, popupStartedAt);
                 }
 
                 battle.Heroes.LastHealthCheckTimestamp = Stopwatch.GetTimestamp();
-                return (captured, false, remainingPopupRetries);
+                return (captured, false, popupStartedAt);
             }
 
             if (
@@ -468,42 +488,43 @@ internal sealed partial class HomeVillageWorkflow
                 || IsBattleAborted(ctx, battle, cancellationToken)
             )
             {
-                return (null, true, remainingPopupRetries);
+                return (null, true, popupStartedAt);
             }
 
             if (optionsResult.Outcome != BattleOptionsOutcome.MidBattle)
             {
-                return (null, false, remainingPopupRetries);
+                return (null, false, popupStartedAt);
             }
 
-            if (remainingPopupRetries <= 0)
+            bool canRetry;
+            (canRetry, popupStartedAt) = CheckPopupRetry(popupStartedAt);
+            if (!canRetry)
             {
                 if (logPauseOnExhaustion)
                 {
                     ctx.Logger.Warn(
-                        $"Paused hero health checks after {MaxHeroCheckPopupRetries} Battle Options interruptions"
+                        $"Paused hero health checks after {PopupRetryTimeoutMs / 1000}s of Battle Options interruptions"
                     );
                 }
-                return (null, false, remainingPopupRetries);
+                return (null, false, popupStartedAt);
             }
-
-            remainingPopupRetries--;
         }
     }
 
-    private async Task<bool> VerifyHeroDeployedAfterPopupAsync(
+    private async Task<(bool Deployed, long? PopupStartedAt)> VerifyHeroDeployedAfterPopupAsync(
         WorkflowContext ctx,
         BattleSession battle,
         string troopKey,
         int heroIndex,
         Point preferredSlotCenter,
         ImageFrame? cleanPage0Frame,
+        long? popupStartedAt,
         CancellationToken cancellationToken
     )
     {
         var attackBar = battle.AttackBar;
         var verifyCleanFrame = cleanPage0Frame;
-        for (var verifyAttempt = 0; verifyAttempt < MaxDropPopupRetries; verifyAttempt++)
+        while (true)
         {
             if (IsBattleAborted(ctx, battle, cancellationToken))
             {
@@ -544,6 +565,12 @@ internal sealed partial class HomeVillageWorkflow
                     .ConfigureAwait(false);
                 if (verifyOptions.Outcome == BattleOptionsOutcome.MidBattle)
                 {
+                    bool canRetry;
+                    (canRetry, popupStartedAt) = CheckPopupRetry(popupStartedAt);
+                    if (!canRetry)
+                    {
+                        break;
+                    }
                     continue;
                 }
                 if (verifyOptions.Outcome != BattleOptionsOutcome.None)
@@ -554,10 +581,10 @@ internal sealed partial class HomeVillageWorkflow
 
             var heroX = SearchHeroSlotCenter(ctx, troopKey, verifyFrame, cancellationToken)?.X
                 ?? verifySlot.Center.X;
-            return ScreenCatalog.HeroHealthIsGreen(verifyFrame, heroIndex, heroX);
+            return (ScreenCatalog.HeroHealthIsGreen(verifyFrame, heroIndex, heroX), popupStartedAt);
         }
 
-        return false;
+        return (false, popupStartedAt);
     }
 
     private static Point? SearchHeroSlotCenter(

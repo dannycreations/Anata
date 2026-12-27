@@ -77,7 +77,7 @@ public sealed class WorkflowVillageTests
     }
 
     [Fact]
-    public void BoatWait_SkipsRetryDuringCooldownThenRetriesAndExhaustsAfterFourAttempts()
+    public void BoatWait_SkipsRetryDuringCooldownThenRetriesAndExhaustsAfterTimeout()
     {
         var village = new VillageHandler(new ElixirCartHandler());
         var startTicks = Stopwatch.GetTimestamp();
@@ -87,7 +87,7 @@ public sealed class WorkflowVillageTests
         village.MarkBoatTapped(startTicks);
         Assert.Equal(
             BoatWaitResult.Waiting,
-            village.CheckBoatWait(startTicks + (long)(Stopwatch.Frequency * 1.0))
+            village.CheckBoatWait(startTicks + Stopwatch.Frequency)
         );
         Assert.Equal(
             BoatWaitResult.Waiting,
@@ -96,33 +96,48 @@ public sealed class WorkflowVillageTests
 
         Assert.Equal(
             BoatWaitResult.TimedOutRetry,
-            village.CheckBoatWait(startTicks + (long)(Stopwatch.Frequency * 6.0))
+            village.CheckBoatWait(startTicks + Stopwatch.Frequency * 6)
         );
-        Assert.Equal(1, village.CurrentSwitchAttempts);
+        Assert.True(village.IsSwitchTimerActive);
 
-        Assert.Equal(BoatWaitResult.TimedOutRetry, village.RecordSwitchFailure());
-        Assert.Equal(BoatWaitResult.TimedOutRetry, village.RecordSwitchFailure());
-        Assert.Equal(BoatWaitResult.Exhausted, village.RecordSwitchFailure());
-        Assert.Equal(0, village.CurrentSwitchAttempts);
+        Assert.Equal(
+            BoatWaitResult.TimedOutRetry,
+            village.RecordSwitchFailure(startTicks + Stopwatch.Frequency * 12)
+        );
+        Assert.Equal(
+            BoatWaitResult.TimedOutRetry,
+            village.RecordSwitchFailure(startTicks + (long)(Stopwatch.Frequency * 23.99))
+        );
+        Assert.Equal(
+            BoatWaitResult.Exhausted,
+            village.RecordSwitchFailure(startTicks + Stopwatch.Frequency * 24)
+        );
+        Assert.False(village.IsSwitchTimerActive);
         Assert.Equal(BoatWaitResult.Ready, village.CheckBoatWait(startTicks));
     }
 
     [Fact]
-    public void ClearBoatWait_AndReset_CancelActiveCooldownAndAttempts()
+    public void ClearBoatWait_AndReset_CancelActiveCooldownAndSwitchTimer()
     {
         var village = new VillageHandler(new ElixirCartHandler());
         var startTicks = Stopwatch.GetTimestamp();
 
         village.MarkBoatTapped(startTicks);
-        Assert.Equal(BoatWaitResult.TimedOutRetry, village.RecordSwitchFailure());
+        Assert.Equal(
+            BoatWaitResult.TimedOutRetry,
+            village.RecordSwitchFailure(startTicks + Stopwatch.Frequency * 6)
+        );
         village.ClearBoatWait();
-        Assert.Equal(0, village.CurrentSwitchAttempts);
+        Assert.False(village.IsSwitchTimerActive);
         Assert.Equal(BoatWaitResult.Ready, village.CheckBoatWait(startTicks));
 
         village.MarkBoatTapped(startTicks);
-        Assert.Equal(BoatWaitResult.TimedOutRetry, village.RecordSwitchFailure());
+        Assert.Equal(
+            BoatWaitResult.TimedOutRetry,
+            village.RecordSwitchFailure(startTicks + Stopwatch.Frequency * 6)
+        );
         village.Reset();
-        Assert.Equal(0, village.CurrentSwitchAttempts);
+        Assert.False(village.IsSwitchTimerActive);
         Assert.Equal(BoatWaitResult.Ready, village.CheckBoatWait(startTicks));
     }
 }

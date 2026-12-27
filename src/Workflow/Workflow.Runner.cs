@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using Anata.Android;
 using Anata.Catalog;
 using Anata.Config;
@@ -15,7 +16,7 @@ internal enum ObstacleCheckOutcome
 
 internal static class WorkflowRunner
 {
-    private const int ObstaclePassBudget = 6;
+    private const int ObstacleCheckTimeoutMs = 15_000;
 
     internal static (
         AppConfig Config,
@@ -75,7 +76,7 @@ internal static class WorkflowRunner
             runOnce: false
         );
 
-        var modalPasses = 0;
+        Stopwatch? modalTimer = null;
         while (!state.ShouldStop(cancellationToken))
         {
             var (matched, delayMs) = await engine
@@ -117,8 +118,12 @@ internal static class WorkflowRunner
                 continue;
             }
 
-            if (++modalPasses >= ObstaclePassBudget)
+            modalTimer ??= Stopwatch.StartNew();
+            if (modalTimer.ElapsedMilliseconds >= ObstacleCheckTimeoutMs)
             {
+                logger.Warn(
+                    $"Obstacles unresolved after {ObstacleCheckTimeoutMs / 1000}s; requesting restart"
+                );
                 state.Restart = true;
                 return ObstacleCheckOutcome.Restart;
             }

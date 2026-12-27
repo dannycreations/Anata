@@ -111,7 +111,7 @@ internal sealed class WorkflowContext(
     Action? onCycleReturnedHome = null
 )
 {
-    private const int ZoomExitCount = 80;
+    private const int ZoomTimeoutMs = 60_000;
     private const int ZoomOutLoopDelayMs = 50;
     private const int ZoomBetweenSimpleGesturesMs = 100;
     private const int ZoomGestureSettleMs = 500;
@@ -188,7 +188,9 @@ internal sealed class WorkflowContext(
 
         double lastMeanDiff = 0;
         ImageFrame? previousFrame = null;
-        for (var iteration = 0; iteration < ZoomExitCount; iteration++)
+        var zoomTimer = Stopwatch.StartNew();
+        var verificationGestures = 0;
+        while (zoomTimer.ElapsedMilliseconds < ZoomTimeoutMs)
         {
             if (State.ShouldStop(cancellationToken))
             {
@@ -207,10 +209,11 @@ internal sealed class WorkflowContext(
                 .ConfigureAwait(false);
             previousFrame = after;
             lastMeanDiff = meanDiff;
+            verificationGestures++;
             if (!performed)
             {
                 Logger.Debug(
-                    $"Aborted during verification gesture {iteration + 1}/{ZoomExitCount}"
+                    $"Aborted during verification gesture #{verificationGestures} elapsed={zoomTimer.Elapsed.TotalSeconds:0.0}s"
                 );
                 return null;
             }
@@ -218,14 +221,14 @@ internal sealed class WorkflowContext(
             if (stable)
             {
                 Logger.Debug(
-                    $"Zoom-out settled verify={iteration + 1}/{ZoomExitCount} meanDiff={meanDiff:0.00} threshold=2.00 samples={samples}"
+                    $"Zoom-out settled gestures={verificationGestures} elapsed={zoomTimer.Elapsed.TotalSeconds:0.0}s meanDiff={meanDiff:0.00} threshold=2.00 samples={samples}"
                 );
                 return after;
             }
         }
 
         Logger.Warn(
-            $"Zoom-out did not stabilize after {ZoomExitCount} verification gestures lastMeanDiff={lastMeanDiff:0.00} threshold=2.00; continuing"
+            $"Zoom-out did not stabilize within {ZoomTimeoutMs / 1000}s gestures={verificationGestures} lastMeanDiff={lastMeanDiff:0.00} threshold=2.00; continuing"
         );
         return null;
     }
@@ -397,31 +400,37 @@ internal sealed class WorkflowContext(
     }
 }
 
-internal sealed class WorkflowEngine
+internal sealed class WorkflowEngine(
+    int modalResetTimeoutMs = WorkflowEngine.DefaultModalResetTimeoutMs,
+    int modalRestartTimeoutMs = WorkflowEngine.DefaultModalRestartTimeoutMs
+)
 {
     public const int PollMs = 250;
 
-    private const int ObstaclePassBudget = 6;
-    private const int RecoveryEscalationLimit = 3;
+    private const int DefaultModalResetTimeoutMs = 10_000;
+    private const int DefaultModalRestartTimeoutMs = 30_000;
     private const int GameAliveCheckIntervalMs = 3000;
-    private const int DeadGameConfirmCount = 2;
+    private const int GameDeadConfirmTimeoutMs = 3_000;
     private const int UnmatchedTimeoutMs = 120_000;
     private const int UnmatchedStatusLogIntervalMs = 10_000;
-    private const int MainScreenWaitAttempts = 105;
+    private const int MainScreenWaitTimeoutMs = 105_000;
+    private const int MainScreenRecoveryTimeoutMs = 180_000;
 
     private readonly List<ScreenRule> _rules = [];
     private readonly List<Action> _cycleResets = [];
     private readonly List<Action> _restartResets = [];
+    private readonly int _modalResetTimeoutMs = modalResetTimeoutMs;
+    private readonly int _modalRestartTimeoutMs = modalRestartTimeoutMs;
     private bool _sorted = true;
 
-    private int _consecutiveModalTicks;
-    private int _recoveryAttempts;
+    private Stopwatch? _modalTimer;
+    private Stopwatch? _modalEscalationTimer;
     private Stopwatch? _unmatchedTimer;
     private Stopwatch? _lastAliveCheck;
     private long _lastUnmatchedLogMs;
-    private int _deadChecks;
-    private int _mainScreenWaitAttempts;
-    private int _mainScreenRelaunches;
+    private Stopwatch? _gameDeadTimer;
+    private Stopwatch? _mainScreenWaitTimer;
+    private Stopwatch? _mainScreenRecoveryTimer;
     private bool _loggedWaiting;
 
     public void Register(ScreenRule rule)
@@ -451,7 +460,10 @@ internal sealed class WorkflowEngine
         }
     }
 
-    public void ResetAllForRestart(WorkflowContext ctx)
+    public void ResetAllForRestart(WorkflowContext ctx) =>
+        ResetAllForRestart(ctx, resetEscalation: true);
+
+    private void ResetAllForRestart(WorkflowContext ctx, bool resetEscalation)
     {
         ResetCycleState();
         foreach (var reset in _restartResets)
@@ -463,14 +475,21 @@ internal sealed class WorkflowEngine
         ctx.SurrenderRequested = false;
         ctx.PendingReturnHomeConfirm = false;
         ctx.AwaitingMainScreenAfterEndBattle = false;
-        ResetWatchdog();
+        if (resetEscalation)
+        {
+            ResetWatchdog();
+        }
+        else
+        {
+            ResetModalTimers(resetEscalation: false);
+            ResetUnmatchedTimers();
+        }
     }
 
     public void ResetWatchdog()
     {
-        _consecutiveModalTicks = 0;
-        _recoveryAttempts = 0;
-        _mainScreenRelaunches = 0;
+        ResetModalTimers(resetEscalation: true);
+        _mainScreenRecoveryTimer = null;
         ResetUnmatchedTimers();
     }
 
@@ -546,32 +565,31 @@ internal sealed class WorkflowEngine
             else if (matched.Priority == WorkflowPriority.Modal)
             {
                 ResetUnmatchedTimers();
-                if (++_consecutiveModalTicks >= ObstaclePassBudget)
+                _modalTimer ??= Stopwatch.StartNew();
+                _modalEscalationTimer ??= Stopwatch.StartNew();
+                if (_modalEscalationTimer.ElapsedMilliseconds >= _modalRestartTimeoutMs)
                 {
-                    _consecutiveModalTicks = 0;
-                    _recoveryAttempts++;
-                    if (_recoveryAttempts >= RecoveryEscalationLimit)
-                    {
-                        _recoveryAttempts = 0;
-                        await ctx.RestartGameAsync(
-                                $"Obstacles unresolved after {RecoveryEscalationLimit} full {ObstaclePassBudget}-pass cycles",
-                                cancellationToken
-                            )
-                            .ConfigureAwait(false);
-                    }
-                    else
-                    {
-                        ctx.Logger.Warn(
-                            $"Reached {ObstaclePassBudget}-pass obstacle limit attempt={_recoveryAttempts}/{RecoveryEscalationLimit}; resetting workflow state"
-                        );
-                        ctx.State.Restart = true;
-                    }
+                    ResetModalTimers(resetEscalation: true);
+                    await ctx.RestartGameAsync(
+                            $"Obstacles unresolved for {_modalRestartTimeoutMs / 1000}s",
+                            cancellationToken
+                        )
+                        .ConfigureAwait(false);
+                    continue;
+                }
+
+                if (_modalTimer.ElapsedMilliseconds >= _modalResetTimeoutMs)
+                {
+                    ctx.Logger.Warn(
+                        $"Obstacles unresolved for {_modalResetTimeoutMs / 1000}s (total {_modalEscalationTimer.Elapsed.TotalSeconds:0.0}s/{_modalRestartTimeoutMs / 1000}s); resetting workflow state"
+                    );
+                    ResetAllForRestart(ctx, resetEscalation: false);
                     continue;
                 }
             }
             else if (matched.Priority != WorkflowPriority.Chest)
             {
-                _consecutiveModalTicks = 0;
+                ResetModalTimers(resetEscalation: true);
                 ResetUnmatchedTimers();
             }
 
@@ -582,13 +600,22 @@ internal sealed class WorkflowEngine
         }
     }
 
+    private void ResetModalTimers(bool resetEscalation)
+    {
+        _modalTimer = null;
+        if (resetEscalation)
+        {
+            _modalEscalationTimer = null;
+        }
+    }
+
     private void ResetUnmatchedTimers()
     {
         _unmatchedTimer = null;
         _lastAliveCheck = null;
         _lastUnmatchedLogMs = 0;
-        _deadChecks = 0;
-        _mainScreenWaitAttempts = 0;
+        _gameDeadTimer = null;
+        _mainScreenWaitTimer = null;
         _loggedWaiting = false;
     }
 
@@ -599,16 +626,22 @@ internal sealed class WorkflowEngine
     {
         if (await ctx.Device.IsGameRunningAsync(cancellationToken).ConfigureAwait(false))
         {
-            _deadChecks = 0;
+            _gameDeadTimer = null;
             return false;
         }
 
-        if (++_deadChecks < DeadGameConfirmCount)
+        if (_gameDeadTimer is null)
+        {
+            _gameDeadTimer = Stopwatch.StartNew();
+            return false;
+        }
+
+        if (_gameDeadTimer.ElapsedMilliseconds < GameDeadConfirmTimeoutMs)
         {
             return false;
         }
 
-        _deadChecks = 0;
+        _gameDeadTimer = null;
         return true;
     }
 
@@ -617,7 +650,7 @@ internal sealed class WorkflowEngine
         CancellationToken cancellationToken
     )
     {
-        _consecutiveModalTicks = 0;
+        ResetModalTimers(resetEscalation: true);
 
         if (ctx.AwaitingMainScreenAfterEndBattle)
         {
@@ -627,34 +660,38 @@ internal sealed class WorkflowEngine
                 ctx.Logger.Info("Waiting for main village screen");
             }
 
+            _mainScreenWaitTimer ??= Stopwatch.StartNew();
+
             if (await ConfirmGameDeadAsync(ctx, cancellationToken).ConfigureAwait(false))
             {
-                if (_mainScreenRelaunches >= RecoveryEscalationLimit)
+                _mainScreenRecoveryTimer ??= Stopwatch.StartNew();
+                if (_mainScreenRecoveryTimer.ElapsedMilliseconds >= MainScreenRecoveryTimeoutMs)
                 {
                     ctx.Logger.Warn(
-                        $"Game exited {RecoveryEscalationLimit + 1} times during startup; rebooting Android"
+                        $"Game stayed dead for {_mainScreenRecoveryTimer.Elapsed.TotalSeconds:0.0}s (limit={MainScreenRecoveryTimeoutMs / 1000}s) during startup; rebooting Android"
                     );
+                    _mainScreenRecoveryTimer = null;
                     await ctx.RebootAndroidAsync(cancellationToken).ConfigureAwait(false);
                     ctx.State.Restart = true;
                     return 0;
                 }
 
-                _mainScreenRelaunches++;
                 await ctx.RestartGameAsync(
-                        $"Game not running while waiting for main screen relaunch={_mainScreenRelaunches}/{RecoveryEscalationLimit}",
+                        $"Game not running while waiting for main screen elapsed={_mainScreenRecoveryTimer.Elapsed.TotalSeconds:0.0}s/{MainScreenRecoveryTimeoutMs / 1000}s",
                         cancellationToken
                     )
                     .ConfigureAwait(false);
-                _mainScreenWaitAttempts = 0;
+                _mainScreenWaitTimer = null;
                 ctx.State.Restart = false;
                 return 1000;
             }
 
-            if (++_mainScreenWaitAttempts >= MainScreenWaitAttempts)
+            if (_mainScreenWaitTimer.ElapsedMilliseconds >= MainScreenWaitTimeoutMs)
             {
                 ctx.Logger.Warn(
-                    $"Timed out waiting for main screen checks={MainScreenWaitAttempts}; rebooting Android"
+                    $"Timed out waiting for main screen elapsed={_mainScreenWaitTimer.Elapsed.TotalSeconds:0.0}s limit={MainScreenWaitTimeoutMs / 1000}s; rebooting Android"
                 );
+                _mainScreenRecoveryTimer = null;
                 await ctx.RebootAndroidAsync(cancellationToken).ConfigureAwait(false);
                 ctx.State.Restart = true;
                 return 0;
@@ -687,7 +724,7 @@ internal sealed class WorkflowEngine
             if (await ConfirmGameDeadAsync(ctx, cancellationToken).ConfigureAwait(false))
             {
                 await ctx.RestartGameAsync(
-                        $"Game process not running checks={DeadGameConfirmCount}/{DeadGameConfirmCount}",
+                        $"Game process not running for {GameDeadConfirmTimeoutMs / 1000}s",
                         cancellationToken
                     )
                     .ConfigureAwait(false);

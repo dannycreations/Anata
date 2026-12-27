@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using System.Globalization;
 using Anata.Config;
 using Anata.Core;
@@ -11,7 +12,7 @@ internal sealed class BlueStacksResolution(
     BlueStacksConfig configEditor
 )
 {
-    private const int ResizeAttempts = 6;
+    private const int ResizeTimeoutMilliseconds = 20_000;
 
     private const int ResizeRetryDelayMilliseconds = 250;
 
@@ -76,6 +77,7 @@ internal sealed class BlueStacksResolution(
     {
         const int targetWidth = AndroidConstants.ScreenWidth;
         const int targetHeight = AndroidConstants.ScreenHeight;
+        var timer = Stopwatch.StartNew();
         var lastWidth = 0;
         var lastHeight = 0;
         var adjustedHeightOnAttempt2 = false;
@@ -93,13 +95,26 @@ internal sealed class BlueStacksResolution(
             if (resized)
             {
                 logger.Debug(
-                    $"Client size reached target={width}x{height} attempt={attempt + 1}/{ResizeAttempts}"
+                    $"Client size reached target={width}x{height} attempt={attempt + 1} elapsed={timer.Elapsed.TotalSeconds:0.0}s"
                 );
             }
             return true;
         }
 
-        for (var attempt = 0; attempt < ResizeAttempts; attempt++)
+        async Task<bool> DelayOrTimeoutAsync()
+        {
+            if (timer.ElapsedMilliseconds >= ResizeTimeoutMilliseconds)
+            {
+                return false;
+            }
+
+            await Vision
+                .DelayAsync(ResizeRetryDelayMilliseconds, cancellationToken)
+                .ConfigureAwait(false);
+            return true;
+        }
+
+        for (var attempt = 0; ; attempt++)
         {
             cancellationToken.ThrowIfCancellationRequested();
 
@@ -112,7 +127,7 @@ internal sealed class BlueStacksResolution(
                 lastWidth = width;
                 lastHeight = height;
                 logger.Debug(
-                    $"Attempt {attempt + 1}/{ResizeAttempts}: client unavailable actual={width}x{height} host=0x{host:X}"
+                    $"Attempt {attempt + 1} elapsed={timer.Elapsed.TotalSeconds:0.0}s/{ResizeTimeoutMilliseconds / 1000}s: client unavailable actual={width}x{height} host=0x{host:X}"
                         + (host != IntPtr.Zero ? " action=restore" : string.Empty)
                 );
                 if (host != IntPtr.Zero)
@@ -120,9 +135,10 @@ internal sealed class BlueStacksResolution(
                     BlueStacksWindow.RestoreWindow(host);
                 }
 
-                await Vision
-                    .DelayAsync(ResizeRetryDelayMilliseconds, cancellationToken)
-                    .ConfigureAwait(false);
+                if (!await DelayOrTimeoutAsync().ConfigureAwait(false))
+                {
+                    break;
+                }
                 continue;
             }
 
@@ -134,7 +150,7 @@ internal sealed class BlueStacksResolution(
             if (attempt == 0)
             {
                 logger.Debug(
-                    $"Resizing emulator window client={width}x{height} target={targetWidth}x{targetHeight} maxAttempts={ResizeAttempts}"
+                    $"Resizing emulator window client={width}x{height} target={targetWidth}x{targetHeight} timeoutMs={ResizeTimeoutMilliseconds}"
                 );
                 if (
                     await ZoomPreResizeAsync(host, width, height, cancellationToken)
@@ -165,11 +181,12 @@ internal sealed class BlueStacksResolution(
             )
             {
                 logger.Debug(
-                    $"Attempt {attempt + 1}/{ResizeAttempts}: GetWindowRect failed host=0x{host:X}"
+                    $"Attempt {attempt + 1} elapsed={timer.Elapsed.TotalSeconds:0.0}s/{ResizeTimeoutMilliseconds / 1000}s: GetWindowRect failed host=0x{host:X}"
                 );
-                await Vision
-                    .DelayAsync(ResizeRetryDelayMilliseconds, cancellationToken)
-                    .ConfigureAwait(false);
+                if (!await DelayOrTimeoutAsync().ConfigureAwait(false))
+                {
+                    break;
+                }
                 continue;
             }
 
@@ -211,8 +228,12 @@ internal sealed class BlueStacksResolution(
             if (!BlueStacksWindow.ResizeWindow(host, targetWindowWidth, targetWindowHeight))
             {
                 logger.Warn(
-                    $"Attempt {attempt + 1}/{ResizeAttempts}: SetWindowPos failed targetOuter={targetWindowWidth}x{targetWindowHeight} host=0x{host:X}"
+                    $"Attempt {attempt + 1} elapsed={timer.Elapsed.TotalSeconds:0.0}s/{ResizeTimeoutMilliseconds / 1000}s: SetWindowPos failed targetOuter={targetWindowWidth}x{targetWindowHeight} host=0x{host:X}"
                 );
+                if (!await DelayOrTimeoutAsync().ConfigureAwait(false))
+                {
+                    break;
+                }
                 continue;
             }
             resized = true;
@@ -225,6 +246,10 @@ internal sealed class BlueStacksResolution(
 
             if (!TryGetClient(out width, out height, out _))
             {
+                if (!await DelayOrTimeoutAsync().ConfigureAwait(false))
+                {
+                    break;
+                }
                 continue;
             }
 
@@ -234,15 +259,16 @@ internal sealed class BlueStacksResolution(
             }
 
             logger.Debug(
-                $"Attempt {attempt + 1}/{ResizeAttempts}: requestedOuter={targetWindowWidth}x{targetWindowHeight} nudge={expectControlResize} gotClient={width}x{height}"
+                $"Attempt {attempt + 1} elapsed={timer.Elapsed.TotalSeconds:0.0}s/{ResizeTimeoutMilliseconds / 1000}s: requestedOuter={targetWindowWidth}x{targetWindowHeight} nudge={expectControlResize} gotClient={width}x{height}"
             );
-            await Vision
-                .DelayAsync(ResizeRetryDelayMilliseconds, cancellationToken)
-                .ConfigureAwait(false);
+            if (!await DelayOrTimeoutAsync().ConfigureAwait(false))
+            {
+                break;
+            }
         }
 
         logger.Warn(
-            $"Exhausted {ResizeAttempts} resize attempts lastClient={lastWidth}x{lastHeight} target={targetWidth}x{targetHeight}"
+            $"Resize timed out after {timer.Elapsed.TotalSeconds:0.0}s (limit={ResizeTimeoutMilliseconds / 1000}s) lastClient={lastWidth}x{lastHeight} target={targetWidth}x{targetHeight}"
         );
         return (lastWidth, lastHeight);
     }

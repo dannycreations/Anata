@@ -132,56 +132,58 @@ public sealed class WorkflowTests
     }
 
     [Fact]
-    public async Task RunLoopAsync_SixConsecutiveModalTicks_TriggersRestartReset()
+    public async Task RunLoopAsync_ModalTimeout_TriggersRestartReset()
     {
         using var harness = new WorkflowTestHarness();
+        var engine = new WorkflowEngine(modalResetTimeoutMs: 40, modalRestartTimeoutMs: 5_000);
         var restartResets = 0;
         var ticks = 0;
-        harness.Engine.RegisterRestartReset(() => restartResets++);
-        harness.Engine.Register(
+        engine.RegisterRestartReset(() => restartResets++);
+        engine.Register(
             new ScreenRule(
                 "ModalLoop",
                 WorkflowPriority.Modal,
                 _ => true,
-                (_, _) => Task.FromResult(0)
+                (_, _) => Task.FromResult(15)
             )
         );
 
-        await harness.Engine.RunLoopAsync(
+        await engine.RunLoopAsync(
             harness.Context,
-            () => restartResets > 0 || ticks >= 10,
+            () => restartResets > 0 || ticks >= 20,
+            _ => ticks++,
+            CancellationToken.None
+        );
+
+        Assert.True(ticks >= 2);
+        Assert.Equal(1, restartResets);
+    }
+
+    [Fact]
+    public async Task RunLoopAsync_ConsecutiveChestTicks_DoNotTriggerModalTimeoutReset()
+    {
+        using var harness = new WorkflowTestHarness();
+        var engine = new WorkflowEngine(modalResetTimeoutMs: 40, modalRestartTimeoutMs: 5_000);
+        var restartResets = 0;
+        var ticks = 0;
+        engine.RegisterRestartReset(() => restartResets++);
+        engine.Register(
+            new ScreenRule(
+                "ChestTick",
+                WorkflowPriority.Chest,
+                _ => true,
+                (_, _) => Task.FromResult(15)
+            )
+        );
+
+        await engine.RunLoopAsync(
+            harness.Context,
+            () => ticks >= 6,
             _ => ticks++,
             CancellationToken.None
         );
 
         Assert.Equal(6, ticks);
-        Assert.Equal(1, restartResets);
-    }
-
-    [Fact]
-    public async Task RunLoopAsync_ConsecutiveChestTicks_DoNotTriggerModalBudgetRestart()
-    {
-        using var harness = new WorkflowTestHarness();
-        var restartResets = 0;
-        var ticks = 0;
-        harness.Engine.RegisterRestartReset(() => restartResets++);
-        harness.Engine.Register(
-            new ScreenRule(
-                "ChestTick",
-                WorkflowPriority.Chest,
-                _ => true,
-                (_, _) => Task.FromResult(0)
-            )
-        );
-
-        await harness.Engine.RunLoopAsync(
-            harness.Context,
-            () => ticks >= 8,
-            _ => ticks++,
-            CancellationToken.None
-        );
-
-        Assert.Equal(8, ticks);
         Assert.Equal(0, restartResets);
     }
 

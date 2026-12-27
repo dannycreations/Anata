@@ -7,12 +7,12 @@ namespace Anata.Workflow;
 internal sealed class NetworkHandler
 {
     private const int ReconnectTimeoutMs = 60_000;
-    private const int RecoveryWindowMs = 600_000;
-    private const int RecoveryEscalationLimit = 3;
+    private const int RecoveryEscalationTimeoutMs = 180_000;
+    private const int RecoveryHealthyResetMs = 120_000;
 
     private Stopwatch? _reconnectingTimer;
-    private Stopwatch? _recoveryWindow;
-    private int _recoveryFailures;
+    private Stopwatch? _recoveryTimer;
+    private Stopwatch? _healthyTimer;
 
     public void Register(WorkflowEngine engine)
     {
@@ -24,7 +24,9 @@ internal sealed class NetworkHandler
                 HandleReconnectAsync
             )
         );
-        engine.RegisterRestartReset(Reset);
+        // Clear only the per-disconnect timer on soft/game restart so repeated
+        // disconnect timeouts can still escalate to an Android reboot.
+        engine.RegisterRestartReset(() => _reconnectingTimer = null);
     }
 
     public void OnAbsent(Logger logger)
@@ -37,18 +39,24 @@ internal sealed class NetworkHandler
             _reconnectingTimer = null;
         }
 
-        if (_recoveryWindow is not null && _recoveryWindow.ElapsedMilliseconds > RecoveryWindowMs)
+        if (_recoveryTimer is null)
         {
-            _recoveryWindow = null;
-            _recoveryFailures = 0;
+            return;
+        }
+
+        _healthyTimer ??= Stopwatch.StartNew();
+        if (_healthyTimer.ElapsedMilliseconds >= RecoveryHealthyResetMs)
+        {
+            _recoveryTimer = null;
+            _healthyTimer = null;
         }
     }
 
     public void Reset()
     {
         _reconnectingTimer = null;
-        _recoveryWindow = null;
-        _recoveryFailures = 0;
+        _recoveryTimer = null;
+        _healthyTimer = null;
     }
 
     private async Task<int> HandleReconnectAsync(
@@ -56,6 +64,8 @@ internal sealed class NetworkHandler
         CancellationToken cancellationToken
     )
     {
+        _healthyTimer = null;
+
         if (_reconnectingTimer is null)
         {
             ctx.Logger.Warn(
@@ -71,30 +81,23 @@ internal sealed class NetworkHandler
         }
 
         _reconnectingTimer = null;
-        if (_recoveryWindow is null || _recoveryWindow.ElapsedMilliseconds > RecoveryWindowMs)
-        {
-            _recoveryWindow = Stopwatch.StartNew();
-            _recoveryFailures = 0;
-        }
-
-        _recoveryFailures++;
-        if (_recoveryFailures < RecoveryEscalationLimit)
+        _recoveryTimer ??= Stopwatch.StartNew();
+        if (_recoveryTimer.ElapsedMilliseconds >= RecoveryEscalationTimeoutMs)
         {
             ctx.Logger.Warn(
-                $"Network still disconnected after {ReconnectTimeoutMs / 1000}s failure={_recoveryFailures}/{RecoveryEscalationLimit}; restarting the game"
+                $"Network recovery failed for {_recoveryTimer.Elapsed.TotalSeconds:0.0}s (limit={RecoveryEscalationTimeoutMs / 1000}s); rebooting Android"
             );
-            await ctx.RestartGameAsync("Network reconnect timed out", cancellationToken)
-                .ConfigureAwait(false);
+            Reset();
+            await ctx.RebootAndroidAsync(cancellationToken).ConfigureAwait(false);
+            ctx.State.Restart = true;
         }
         else
         {
             ctx.Logger.Warn(
-                $"Network recovery failed {RecoveryEscalationLimit} times within {RecoveryWindowMs / 60000}m; rebooting Android"
+                $"Network still disconnected after {ReconnectTimeoutMs / 1000}s elapsed={_recoveryTimer.Elapsed.TotalSeconds:0.0}s/{RecoveryEscalationTimeoutMs / 1000}s; restarting the game"
             );
-            _recoveryFailures = 0;
-            _recoveryWindow = null;
-            await ctx.RebootAndroidAsync(cancellationToken).ConfigureAwait(false);
-            ctx.State.Restart = true;
+            await ctx.RestartGameAsync("Network reconnect timed out", cancellationToken)
+                .ConfigureAwait(false);
         }
 
         return 0;

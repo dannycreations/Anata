@@ -15,18 +15,18 @@ internal enum BoatWaitResult
 
 internal sealed class VillageHandler(ElixirCartHandler elixirCart)
 {
-    private const int SwitchAttempts = 4;
     private const int SwitchVerifyTimeoutMs = 6000;
+    private const int SwitchTimeoutMs = 24_000;
     private const int SwitchSettleMs = 3000;
     private const int BoatTapDelayMs = 120;
     private const int MissingBattleButtonTimeoutMs = 120_000;
 
     private bool _initialZoomDone;
-    private int _switchAttempts;
+    private long? _switchStartedAt;
     private long? _boatWaitStartedAt;
     private Stopwatch? _missingBattleButtonTimer;
 
-    internal int CurrentSwitchAttempts => _switchAttempts;
+    internal bool IsSwitchTimerActive => _switchStartedAt is not null;
 
     public void Register(WorkflowEngine engine)
     {
@@ -60,12 +60,16 @@ internal sealed class VillageHandler(ElixirCartHandler elixirCart)
         _missingBattleButtonTimer = null;
     }
 
-    internal void MarkBoatTapped(long timestamp) => _boatWaitStartedAt = timestamp;
+    internal void MarkBoatTapped(long timestamp)
+    {
+        _boatWaitStartedAt = timestamp;
+        _switchStartedAt ??= timestamp;
+    }
 
     internal void ClearBoatWait()
     {
         _boatWaitStartedAt = null;
-        _switchAttempts = 0;
+        _switchStartedAt = null;
     }
 
     internal BoatWaitResult CheckBoatWait(long nowTicks)
@@ -81,15 +85,18 @@ internal sealed class VillageHandler(ElixirCartHandler elixirCart)
         }
 
         _boatWaitStartedAt = null;
-        return RecordSwitchFailure();
+        return RecordSwitchFailure(nowTicks);
     }
 
-    internal BoatWaitResult RecordSwitchFailure()
+    internal BoatWaitResult RecordSwitchFailure(long nowTicks)
     {
-        _switchAttempts++;
-        if (_switchAttempts >= SwitchAttempts)
+        _switchStartedAt ??= nowTicks;
+        if (
+            Stopwatch.GetElapsedTime(_switchStartedAt.Value, nowTicks).TotalMilliseconds
+            >= SwitchTimeoutMs
+        )
         {
-            _switchAttempts = 0;
+            _switchStartedAt = null;
             return BoatWaitResult.Exhausted;
         }
 
@@ -197,7 +204,8 @@ internal sealed class VillageHandler(ElixirCartHandler elixirCart)
         var source = isBuilderBaseScreen ? "Builder Base" : "Home Village";
         var destination = isBuilderBaseScreen ? "Home Village" : "Builder Base";
 
-        var waitResult = CheckBoatWait(Stopwatch.GetTimestamp());
+        var nowTicks = Stopwatch.GetTimestamp();
+        var waitResult = CheckBoatWait(nowTicks);
         if (waitResult == BoatWaitResult.Waiting)
         {
             return WorkflowEngine.PollMs;
@@ -206,15 +214,18 @@ internal sealed class VillageHandler(ElixirCartHandler elixirCart)
         if (waitResult == BoatWaitResult.Exhausted)
         {
             ctx.Logger.Warn(
-                $"Failed to switch from {source} to {destination} after {SwitchAttempts} attempts"
+                $"Failed to switch from {source} to {destination} within {SwitchTimeoutMs / 1000}s"
             );
             return 1000;
         }
 
         if (waitResult == BoatWaitResult.TimedOutRetry)
         {
+            var elapsedSeconds = Stopwatch
+                .GetElapsedTime(_switchStartedAt!.Value, nowTicks)
+                .TotalSeconds;
             ctx.Logger.Warn(
-                $"Did not detect {destination} after tapping boat attempt={_switchAttempts}/{SwitchAttempts} timeoutMs={SwitchVerifyTimeoutMs}; retrying"
+                $"Did not detect {destination} after tapping boat elapsed={elapsedSeconds:0.0}s/{SwitchTimeoutMs / 1000}s timeoutMs={SwitchVerifyTimeoutMs}; retrying"
             );
         }
 
@@ -249,16 +260,20 @@ internal sealed class VillageHandler(ElixirCartHandler elixirCart)
             return WorkflowEngine.PollMs;
         }
 
-        if (RecordSwitchFailure() == BoatWaitResult.Exhausted)
+        var failureTicks = Stopwatch.GetTimestamp();
+        if (RecordSwitchFailure(failureTicks) == BoatWaitResult.Exhausted)
         {
             ctx.Logger.Warn(
-                $"Failed to switch from {source} to {destination} after {SwitchAttempts} attempts"
+                $"Failed to switch from {source} to {destination} within {SwitchTimeoutMs / 1000}s"
             );
             return 1000;
         }
 
+        var missingElapsedSeconds = Stopwatch
+            .GetElapsedTime(_switchStartedAt!.Value, failureTicks)
+            .TotalSeconds;
         ctx.Logger.Warn(
-            $"Boat template not found in {source} attempt={_switchAttempts}/{SwitchAttempts}; retrying"
+            $"Boat template not found in {source} elapsed={missingElapsedSeconds:0.0}s/{SwitchTimeoutMs / 1000}s; retrying"
         );
         return WorkflowEngine.PollMs;
     }

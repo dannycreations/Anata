@@ -12,9 +12,9 @@ internal sealed class BlueStacksLauncher(
     BlueStacksConfig configEditor
 )
 {
-    private const int MaxLayoutAttempts = 2;
-
     private const int LaunchTimeoutMilliseconds = 120_000;
+
+    private const int LayoutTimeoutMilliseconds = LaunchTimeoutMilliseconds * 2;
 
     private const int BootPollMilliseconds = 5000;
 
@@ -147,9 +147,10 @@ internal sealed class BlueStacksLauncher(
 
     private async Task<bool> InitiateLayoutAsync(CancellationToken cancellationToken)
     {
+        var timer = Stopwatch.StartNew();
         var lastWidth = 0;
         var lastHeight = 0;
-        for (var attempt = 1; attempt <= MaxLayoutAttempts; attempt++)
+        while (true)
         {
             (var width, var height) = await resolution
                 .ResizeToClientSizeAsync(cancellationToken)
@@ -175,35 +176,37 @@ internal sealed class BlueStacksLauncher(
                 return true;
             }
 
-            if (attempt < MaxLayoutAttempts)
+            if (timer.ElapsedMilliseconds >= LayoutTimeoutMilliseconds)
             {
-                logger.Warn(
-                    $"Display verification failed attempt={attempt}/{MaxLayoutAttempts} client={width}x{height} expected={AndroidConstants.ScreenWidth}x{AndroidConstants.ScreenHeight}; rebooting instance to apply settings"
+                break;
+            }
+
+            logger.Warn(
+                $"Display verification failed elapsed={timer.Elapsed.TotalSeconds:0.0}s/{LayoutTimeoutMilliseconds / 1000}s client={width}x{height} expected={AndroidConstants.ScreenWidth}x{AndroidConstants.ScreenHeight}; rebooting instance to apply settings"
+            );
+            if (!File.Exists(config.EmulatorPath))
+            {
+                logger.Error(
+                    $"BlueStacks executable not found path='{config.EmulatorPath}' instance='{config.EmulatorInstance}'; cannot reboot emulator"
                 );
-                if (!File.Exists(config.EmulatorPath))
-                {
-                    logger.Error(
-                        $"BlueStacks executable not found path='{config.EmulatorPath}' instance='{config.EmulatorInstance}'; cannot reboot emulator"
-                    );
-                    return false;
-                }
-                if (!await RebootSetScreenAsync(cancellationToken).ConfigureAwait(false))
-                {
-                    return false;
-                }
-                if (!await StartAndWaitAsync(cancellationToken).ConfigureAwait(false))
-                {
-                    return false;
-                }
-                if (!await WaitForBootAsync(cancellationToken).ConfigureAwait(false))
-                {
-                    return false;
-                }
+                return false;
+            }
+            if (!await RebootSetScreenAsync(cancellationToken).ConfigureAwait(false))
+            {
+                return false;
+            }
+            if (!await StartAndWaitAsync(cancellationToken).ConfigureAwait(false))
+            {
+                return false;
+            }
+            if (!await WaitForBootAsync(cancellationToken).ConfigureAwait(false))
+            {
+                return false;
             }
         }
 
         logger.Error(
-            $"Failed to reach target resolution {AndroidConstants.ScreenWidth}x{AndroidConstants.ScreenHeight} after {MaxLayoutAttempts} attempt(s) lastSize={lastWidth}x{lastHeight} instance='{config.EmulatorInstance}'; game was not started"
+            $"Failed to reach target resolution {AndroidConstants.ScreenWidth}x{AndroidConstants.ScreenHeight} within {LayoutTimeoutMilliseconds / 1000}s lastSize={lastWidth}x{lastHeight} instance='{config.EmulatorInstance}'; game was not started"
         );
         return false;
     }

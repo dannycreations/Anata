@@ -14,8 +14,7 @@ internal sealed partial class HomeVillageWorkflow
     private const int SlotSelectSettleMs = 100;
     private const int RemainSlotSleepMs = 250;
     private const int LiveQuantityCheckIntervalTaps = 10;
-    private const int MaxMissingLiveSlotChecks = 2;
-    private const int MaxDropPopupRetries = 3;
+    private const int MissingLiveSlotTimeoutMs = 3_000;
     private const string FallbackRemainVectorLabel = "FALLBACK";
 
     private enum LiveSyncOutcome
@@ -1144,10 +1143,11 @@ internal sealed partial class HomeVillageWorkflow
     {
         var attackBar = battle.AttackBar;
         var settleMs = heroIndex >= 0 ? HeroSelectSettleMs : SpecialSlotSelectSettleMs;
-        for (var popupRetry = 0; popupRetry <= MaxDropPopupRetries; popupRetry++)
+        long? popupStartedAt = null;
+        while (true)
         {
             PreTapOutcome preTap;
-            (preTap, preferredSlotCenter) = await PrepareSlotBeforeTapAsync(
+            (preTap, preferredSlotCenter, popupStartedAt) = await PrepareSlotBeforeTapAsync(
                     ctx,
                     battle,
                     troopKey,
@@ -1155,7 +1155,7 @@ internal sealed partial class HomeVillageWorkflow
                     settleMs,
                     forceCheck: true,
                     checkHeroesOnPopup: true,
-                    popupRetry,
+                    popupStartedAt,
                     cancellationToken
                 )
                 .ConfigureAwait(false);
@@ -1214,13 +1214,14 @@ internal sealed partial class HomeVillageWorkflow
 
             if (heroIndex >= 0)
             {
-                var alreadyDeployed = await VerifyHeroDeployedAfterPopupAsync(
+                (var alreadyDeployed, popupStartedAt) = await VerifyHeroDeployedAfterPopupAsync(
                         ctx,
                         battle,
                         troopKey,
                         heroIndex,
                         preferredSlotCenter,
                         postOptions.CleanPage0Frame,
+                        popupStartedAt,
                         cancellationToken
                     )
                     .ConfigureAwait(false);
@@ -1259,15 +1260,18 @@ internal sealed partial class HomeVillageWorkflow
                 troopKey,
                 preferredSlotCenter
             );
-            LogDropPopupInterruption(
+            bool canRetry;
+            (canRetry, popupStartedAt) = TryLogDropPopupRetry(
                 ctx.Logger,
                 troopKey,
                 "drop tap blocked by Battle Options popup",
-                popupRetry
+                popupStartedAt
             );
+            if (!canRetry)
+            {
+                return (PreTapOutcome.Stop, preferredSlotCenter, 0);
+            }
         }
-
-        return (PreTapOutcome.Stop, preferredSlotCenter, 0);
     }
 
     private async Task<(PreTapOutcome Outcome, Point PreferredSlotCenter)> TryTapNormalSlotAsync(
@@ -1281,10 +1285,11 @@ internal sealed partial class HomeVillageWorkflow
         CancellationToken cancellationToken
     )
     {
-        for (var popupRetry = 0; popupRetry <= MaxDropPopupRetries; popupRetry++)
+        long? popupStartedAt = null;
+        while (true)
         {
             PreTapOutcome preTap;
-            (preTap, preferredSlotCenter) = await PrepareSlotBeforeTapAsync(
+            (preTap, preferredSlotCenter, popupStartedAt) = await PrepareSlotBeforeTapAsync(
                     ctx,
                     battle,
                     troopKey,
@@ -1292,7 +1297,7 @@ internal sealed partial class HomeVillageWorkflow
                     SlotSelectSettleMs,
                     forcePreCheck,
                     checkHeroesOnPopup,
-                    popupRetry,
+                    popupStartedAt,
                     cancellationToken
                 )
                 .ConfigureAwait(false);
@@ -1312,8 +1317,6 @@ internal sealed partial class HomeVillageWorkflow
                 .ConfigureAwait(false);
             return (PreTapOutcome.Ready, preferredSlotCenter);
         }
-
-        return (PreTapOutcome.Stop, preferredSlotCenter);
     }
 
     private async Task<bool> SleepGuardedAsync(
@@ -1527,7 +1530,7 @@ internal sealed partial class HomeVillageWorkflow
             var preferredSlotCenter = remainSlot.Center;
             var firedTaps = 0;
             var lastSyncedFiredTaps = 0;
-            var consecutiveMissingSlotChecks = 0;
+            long? missingSlotSince = null;
 
             foreach (var target in targets)
             {
@@ -1583,13 +1586,13 @@ internal sealed partial class HomeVillageWorkflow
                     {
                         lastSyncedFiredTaps = firedTaps;
                         LiveSyncOutcome syncOutcome;
-                        (syncOutcome, preferredSlotCenter, consecutiveMissingSlotChecks) =
+                        (syncOutcome, preferredSlotCenter, missingSlotSince) =
                             await TrySyncLiveSlotQuantityAsync(
                                     ctx,
                                     battle,
                                     remainSlot.TroopKey,
                                     preferredSlotCenter,
-                                    consecutiveMissingSlotChecks,
+                                    missingSlotSince,
                                     cancellationToken
                                 )
                                 .ConfigureAwait(false);
@@ -1687,7 +1690,8 @@ internal sealed partial class HomeVillageWorkflow
 
     private async Task<(
         PreTapOutcome Outcome,
-        Point PreferredSlotCenter
+        Point PreferredSlotCenter,
+        long? PopupStartedAt
     )> PrepareSlotBeforeTapAsync(
         WorkflowContext ctx,
         BattleSession battle,
@@ -1696,28 +1700,33 @@ internal sealed partial class HomeVillageWorkflow
         int settleMs,
         bool forceCheck,
         bool checkHeroesOnPopup,
-        int popupRetry,
+        long? popupStartedAt,
         CancellationToken cancellationToken
     )
     {
         if (IsBattleAborted(ctx, battle, cancellationToken))
         {
-            return (PreTapOutcome.Abort, preferredSlotCenter);
+            return (PreTapOutcome.Abort, preferredSlotCenter, popupStartedAt);
         }
 
         var attackBar = battle.AttackBar;
         var slotIndex = FindDeploymentSlotIndex(attackBar.Slots, troopKey, preferredSlotCenter);
         if (slotIndex < 0)
         {
-            return (PreTapOutcome.Stop, preferredSlotCenter);
+            return (PreTapOutcome.Stop, preferredSlotCenter, popupStartedAt);
         }
 
         var selectedSlot = attackBar.Slots[slotIndex];
         preferredSlotCenter = selectedSlot.Center;
 
-        async Task<(PreTapOutcome Outcome, Point PreferredSlotCenter)> HandleMidBattleRetryAsync(
+        async Task<(
+            PreTapOutcome Outcome,
+            Point PreferredSlotCenter,
+            long? PopupStartedAt
+        )> HandleMidBattleRetryAsync(
             Point currentCenter,
-            string detail
+            string detail,
+            long? currentPopupStartedAt
         )
         {
             if (
@@ -1733,7 +1742,7 @@ internal sealed partial class HomeVillageWorkflow
                     .ConfigureAwait(false)
             )
             {
-                return (PreTapOutcome.Abort, currentCenter);
+                return (PreTapOutcome.Abort, currentCenter, currentPopupStartedAt);
             }
 
             var refreshedCenter = RefreshPreferredSlotCenter(
@@ -1741,8 +1750,17 @@ internal sealed partial class HomeVillageWorkflow
                 troopKey,
                 currentCenter
             );
-            LogDropPopupInterruption(ctx.Logger, troopKey, detail, popupRetry);
-            return (PreTapOutcome.Retry, refreshedCenter);
+            var (canRetry, updatedPopupStartedAt) = TryLogDropPopupRetry(
+                ctx.Logger,
+                troopKey,
+                detail,
+                currentPopupStartedAt
+            );
+            return (
+                canRetry ? PreTapOutcome.Retry : PreTapOutcome.Stop,
+                refreshedCenter,
+                updatedPopupStartedAt
+            );
         }
 
         if (attackBar.Page != selectedSlot.Page)
@@ -1759,7 +1777,8 @@ internal sealed partial class HomeVillageWorkflow
             {
                 return await HandleMidBattleRetryAsync(
                         preferredSlotCenter,
-                        "page switch interrupted by Battle Options popup"
+                        "page switch interrupted by Battle Options popup",
+                        popupStartedAt
                     )
                     .ConfigureAwait(false);
             }
@@ -1769,7 +1788,7 @@ internal sealed partial class HomeVillageWorkflow
                 || IsBattleAborted(ctx, battle, cancellationToken)
             )
             {
-                return (PreTapOutcome.Abort, preferredSlotCenter);
+                return (PreTapOutcome.Abort, preferredSlotCenter, popupStartedAt);
             }
 
             await DragAttackBarAsync(ctx, attackBar, selectedSlot.Page, cancellationToken)
@@ -1806,19 +1825,20 @@ internal sealed partial class HomeVillageWorkflow
                 || IsBattleAborted(ctx, battle, cancellationToken)
             )
             {
-                return (PreTapOutcome.Abort, preferredSlotCenter);
+                return (PreTapOutcome.Abort, preferredSlotCenter, popupStartedAt);
             }
             if (preOptions.Outcome == BattleOptionsOutcome.MidBattle)
             {
                 return await HandleMidBattleRetryAsync(
                         preferredSlotCenter,
-                        "interrupted by Battle Options popup before tap"
+                        "interrupted by Battle Options popup before tap",
+                        popupStartedAt
                     )
                     .ConfigureAwait(false);
             }
         }
 
-        return (PreTapOutcome.Ready, preferredSlotCenter);
+        return (PreTapOutcome.Ready, preferredSlotCenter, popupStartedAt);
     }
 
     private static Point RefreshPreferredSlotCenter(
@@ -1831,25 +1851,28 @@ internal sealed partial class HomeVillageWorkflow
         return refreshedIndex >= 0 ? slots[refreshedIndex].Center : preferredSlotCenter;
     }
 
-    private static void LogDropPopupInterruption(
+    private static (bool CanRetry, long? PopupStartedAt) TryLogDropPopupRetry(
         Logger logger,
         string troopKey,
         string detail,
-        int popupRetry
+        long? popupStartedAt
     )
     {
-        if (popupRetry == MaxDropPopupRetries)
+        var (canRetry, updatedPopupStartedAt) = CheckPopupRetry(popupStartedAt);
+        if (!canRetry)
         {
             logger.Warn(
-                $"Gave up dropping {troopKey} after {MaxDropPopupRetries} Battle Options interruptions"
+                $"Gave up dropping {troopKey} after {PopupRetryTimeoutMs / 1000}s of Battle Options interruptions"
             );
+            return (false, updatedPopupStartedAt);
         }
-        else
-        {
-            logger.Debug(
-                $"troop={troopKey} interrupted='{detail}' retry={popupRetry + 1}/{MaxDropPopupRetries}"
-            );
-        }
+
+        var elapsedMs = (int)
+            Stopwatch.GetElapsedTime(updatedPopupStartedAt!.Value).TotalMilliseconds;
+        logger.Debug(
+            $"troop={troopKey} interrupted='{detail}' elapsedMs={elapsedMs} limitMs={PopupRetryTimeoutMs}"
+        );
+        return (true, updatedPopupStartedAt);
     }
 
     private async Task<bool> DelayAfterTapAsync(
@@ -1885,13 +1908,13 @@ internal sealed partial class HomeVillageWorkflow
     private async Task<(
         LiveSyncOutcome Outcome,
         Point PreferredSlotCenter,
-        int ConsecutiveMissingSlotChecks
+        long? MissingSlotSince
     )> TrySyncLiveSlotQuantityAsync(
         WorkflowContext ctx,
         BattleSession battle,
         string troopKey,
         Point preferredSlotCenter,
-        int consecutiveMissingSlotChecks,
+        long? missingSlotSince,
         CancellationToken cancellationToken
     )
     {
@@ -1899,13 +1922,13 @@ internal sealed partial class HomeVillageWorkflow
         var syncIndex = FindDeploymentSlotIndex(attackBar.Slots, troopKey, preferredSlotCenter);
         if (syncIndex < 0 || attackBar.Page != attackBar.Slots[syncIndex].Page)
         {
-            return (LiveSyncOutcome.Continue, preferredSlotCenter, consecutiveMissingSlotChecks);
+            return (LiveSyncOutcome.Continue, preferredSlotCenter, missingSlotSince);
         }
 
         var liveFrame = await ctx.Vision.CaptureAsync(cancellationToken).ConfigureAwait(false);
         if (IsBattleAborted(ctx, battle, cancellationToken))
         {
-            return (LiveSyncOutcome.Aborted, preferredSlotCenter, consecutiveMissingSlotChecks);
+            return (LiveSyncOutcome.Aborted, preferredSlotCenter, missingSlotSince);
         }
 
         var syncOptions = await _battleOptions
@@ -1916,7 +1939,7 @@ internal sealed partial class HomeVillageWorkflow
             || IsBattleAborted(ctx, battle, cancellationToken)
         )
         {
-            return (LiveSyncOutcome.Aborted, preferredSlotCenter, consecutiveMissingSlotChecks);
+            return (LiveSyncOutcome.Aborted, preferredSlotCenter, missingSlotSince);
         }
         if (syncOptions.Outcome == BattleOptionsOutcome.MidBattle)
         {
@@ -1932,7 +1955,7 @@ internal sealed partial class HomeVillageWorkflow
                     .ConfigureAwait(false)
             )
             {
-                return (LiveSyncOutcome.Aborted, preferredSlotCenter, consecutiveMissingSlotChecks);
+                return (LiveSyncOutcome.Aborted, preferredSlotCenter, missingSlotSince);
             }
 
             var postPopupIndex = FindDeploymentSlotIndex(
@@ -1942,24 +1965,20 @@ internal sealed partial class HomeVillageWorkflow
             );
             if (postPopupIndex < 0)
             {
-                return (
-                    LiveSyncOutcome.Exhausted,
-                    preferredSlotCenter,
-                    consecutiveMissingSlotChecks
-                );
+                return (LiveSyncOutcome.Exhausted, preferredSlotCenter, missingSlotSince);
             }
 
             return (
                 LiveSyncOutcome.RetryTap,
                 attackBar.Slots[postPopupIndex].Center,
-                consecutiveMissingSlotChecks
+                missingSlotSince
             );
         }
 
         if (Vision.MatchPixels(liveFrame, ScreenCatalog.EndBattleScene))
         {
             battle.EndBattleFrame = liveFrame;
-            return (LiveSyncOutcome.Aborted, preferredSlotCenter, consecutiveMissingSlotChecks);
+            return (LiveSyncOutcome.Aborted, preferredSlotCenter, missingSlotSince);
         }
 
         await WorkflowEngine
@@ -2024,29 +2043,43 @@ internal sealed partial class HomeVillageWorkflow
                     );
                 if (missing)
                 {
-                    consecutiveMissingSlotChecks++;
-                    if (consecutiveMissingSlotChecks >= MaxMissingLiveSlotChecks)
+                    if (missingSlotSince is not { } since)
                     {
-                        attackBar.Slots[syncIndex] = currentSlot with { Quantity = 0 };
+                        missingSlotSince = Stopwatch.GetTimestamp();
                         ctx.Logger.Debug(
-                            $"liveSync troop={troopKey} qty={currentSlot.Quantity}->0 reason=slot_vanished ocr={ocrDetail}"
-                        );
-                        return (
-                            LiveSyncOutcome.Exhausted,
-                            preferredSlotCenter,
-                            consecutiveMissingSlotChecks
+                            $"liveSync troop={troopKey} slotMissing=started limitMs={MissingLiveSlotTimeoutMs} ocr={ocrDetail}"
                         );
                     }
+                    else
+                    {
+                        var elapsedMs = (int)Stopwatch.GetElapsedTime(since).TotalMilliseconds;
+                        if (elapsedMs >= MissingLiveSlotTimeoutMs)
+                        {
+                            attackBar.Slots[syncIndex] = currentSlot with { Quantity = 0 };
+                            ctx.Logger.Debug(
+                                $"liveSync troop={troopKey} qty={currentSlot.Quantity}->0 reason=slot_vanished elapsedMs={elapsedMs} ocr={ocrDetail}"
+                            );
+                            return (
+                                LiveSyncOutcome.Exhausted,
+                                preferredSlotCenter,
+                                missingSlotSince
+                            );
+                        }
 
-                    ctx.Logger.Debug(
-                        $"liveSync troop={troopKey} slotMissing={consecutiveMissingSlotChecks}/{MaxMissingLiveSlotChecks} ocr={ocrDetail}"
-                    );
+                        ctx.Logger.Debug(
+                            $"liveSync troop={troopKey} slotMissingElapsedMs={elapsedMs}/{MissingLiveSlotTimeoutMs} ocr={ocrDetail}"
+                        );
+                    }
+                }
+                else
+                {
+                    missingSlotSince = null;
                 }
             }
         }
         else
         {
-            consecutiveMissingSlotChecks = 0;
+            missingSlotSince = null;
             var syncedQuantity = Math.Min(currentSlot.Quantity, Math.Max(0, liveQuantity.Value));
             if (syncedQuantity < currentSlot.Quantity)
             {
@@ -2057,7 +2090,7 @@ internal sealed partial class HomeVillageWorkflow
             }
         }
 
-        return (LiveSyncOutcome.Continue, preferredSlotCenter, consecutiveMissingSlotChecks);
+        return (LiveSyncOutcome.Continue, preferredSlotCenter, missingSlotSince);
     }
 
     internal static int PickDelayOrFallback(CsvRange range, Random random) =>

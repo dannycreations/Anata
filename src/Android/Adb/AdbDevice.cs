@@ -18,7 +18,11 @@ internal sealed partial class AdbDevice : IDisposable
 
     private const long MaxScreencapFrameBytes = 64L * 1024 * 1024;
 
+    private const int CaptureRetryDelayMs = 1000;
+
     private static readonly TimeSpan CaptureTimeout = TimeSpan.FromSeconds(30);
+
+    private static readonly TimeSpan CaptureRecoveryTimeout = TimeSpan.FromSeconds(60);
 
     private static readonly TimeSpan CommandTimeout = TimeSpan.FromSeconds(30);
 
@@ -185,12 +189,22 @@ internal sealed partial class AdbDevice : IDisposable
             _captureGate,
             async linkedToken =>
             {
-                for (var attempt = 0; ; attempt++)
+                var recoveryTimer = Stopwatch.StartNew();
+                while (true)
                 {
+                    var remaining = CaptureRecoveryTimeout - recoveryTimer.Elapsed;
+                    if (remaining <= TimeSpan.Zero)
+                    {
+                        throw new DeviceOfflineException(
+                            $"Persistent screencap recovery timed out serial={_serial} limit={CaptureRecoveryTimeout.TotalSeconds:0}s."
+                        );
+                    }
+
+                    var attemptTimeout = remaining < CaptureTimeout ? remaining : CaptureTimeout;
                     using var timeoutCts = CancellationTokenSource.CreateLinkedTokenSource(
                         linkedToken
                     );
-                    timeoutCts.CancelAfter(CaptureTimeout);
+                    timeoutCts.CancelAfter(attemptTimeout);
                     try
                     {
                         return await CaptureStreamingFrameAsync(timeoutCts.Token)
@@ -208,21 +222,23 @@ internal sealed partial class AdbDevice : IDisposable
                         linkedToken.ThrowIfCancellationRequested();
 
                         var timedOut = timeoutCts.IsCancellationRequested;
-                        if (attempt >= 1)
+                        if (recoveryTimer.Elapsed >= CaptureRecoveryTimeout)
                         {
                             throw new DeviceOfflineException(
                                 timedOut
-                                    ? $"Persistent screencap timed out twice serial={_serial} limit={CaptureTimeout.TotalSeconds:0}s binarySafe={wasRawMode}."
-                                    : $"Persistent screencap failed twice serial={_serial} binarySafe={wasRawMode} err='{ex.GetType().Name}: {ex.Message}'."
+                                    ? $"Persistent screencap timed out serial={_serial} elapsed={recoveryTimer.Elapsed.TotalSeconds:0.0}s limit={CaptureRecoveryTimeout.TotalSeconds:0}s binarySafe={wasRawMode}."
+                                    : $"Persistent screencap failed serial={_serial} elapsed={recoveryTimer.Elapsed.TotalSeconds:0.0}s limit={CaptureRecoveryTimeout.TotalSeconds:0}s binarySafe={wasRawMode} err='{ex.GetType().Name}: {ex.Message}'."
                             );
                         }
 
                         _logger?.Warn(
                             timedOut
-                                ? $"Screencap stream timed out serial={_serial} limit={CaptureTimeout.TotalSeconds:0}s binarySafe={wasRawMode}; restarting stream, waiting 1000ms, and reconnecting"
-                                : $"Screencap stream failed serial={_serial} binarySafe={wasRawMode} err='{ex.GetType().Name}: {ex.Message}'; restarting stream, waiting 1000ms, and reconnecting"
+                                ? $"Screencap stream timed out serial={_serial} attemptLimit={attemptTimeout.TotalSeconds:0.0}s elapsed={recoveryTimer.Elapsed.TotalSeconds:0.0}s/{CaptureRecoveryTimeout.TotalSeconds:0}s binarySafe={wasRawMode}; restarting stream, waiting {CaptureRetryDelayMs}ms, and reconnecting"
+                                : $"Screencap stream failed serial={_serial} elapsed={recoveryTimer.Elapsed.TotalSeconds:0.0}s/{CaptureRecoveryTimeout.TotalSeconds:0}s binarySafe={wasRawMode} err='{ex.GetType().Name}: {ex.Message}'; restarting stream, waiting {CaptureRetryDelayMs}ms, and reconnecting"
                         );
-                        await Vision.DelayAsync(1000, linkedToken).ConfigureAwait(false);
+                        await Vision
+                            .DelayAsync(CaptureRetryDelayMs, linkedToken)
+                            .ConfigureAwait(false);
                         await ConnectAsync(linkedToken).ConfigureAwait(false);
                     }
                 }

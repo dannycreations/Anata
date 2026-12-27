@@ -88,6 +88,10 @@ internal sealed class Vision : IDisposable
 
     private const int MatchPollMs = 250;
 
+    private const int AllocationRetryTimeoutMs = 5_000;
+
+    private const int AllocationRetryDelayMs = 250;
+
     private readonly AppState? _pauseState;
     private readonly Logger? _logger;
     private readonly bool _templatesLoaded;
@@ -509,8 +513,9 @@ internal sealed class Vision : IDisposable
 
                 var threshold = spec.MinScore ?? variant.MinScore ?? TemplateThreshold;
                 var retryStartCount = allMatches?.Count ?? 0;
+                Stopwatch? allocationTimer = null;
                 MatchResult? candidate = null;
-                for (var attempt = 0; ; attempt++)
+                while (true)
                 {
                     try
                     {
@@ -558,7 +563,7 @@ internal sealed class Vision : IDisposable
                                 variant,
                                 searchArea,
                                 threshold,
-                                attempt,
+                                ref allocationTimer,
                                 ex,
                                 cancellationToken
                             )
@@ -595,22 +600,35 @@ internal sealed class Vision : IDisposable
         TemplateVariant variant,
         Rectangle searchArea,
         double threshold,
-        int attempt,
+        ref Stopwatch? allocationTimer,
         OpenCvSharp.OpenCVException ex,
         CancellationToken cancellationToken
     )
     {
-        if (attempt > 0)
+        cancellationToken.ThrowIfCancellationRequested();
+
+        if (allocationTimer is null)
+        {
+            allocationTimer = Stopwatch.StartNew();
+            _logger?.Warn(
+                $"OpenCV allocation failed template='{variant.Key}' templateSize={variant.Template.Width}x{variant.Template.Height} roi={searchArea.Width}x{searchArea.Height} threshold={threshold:0.00} err='{ex.Message}'; reclaiming memory and retrying up to {AllocationRetryTimeoutMs / 1000}s {FormatMemoryDiagnostics()}"
+            );
+            ReclaimMemory();
+            return true;
+        }
+
+        if (allocationTimer.ElapsedMilliseconds >= AllocationRetryTimeoutMs)
         {
             _logger?.Error(
-                $"OpenCV allocation failed after retry template='{variant.Key}' templateSize={variant.Template.Width}x{variant.Template.Height} roi={searchArea.Width}x{searchArea.Height} threshold={threshold:0.00} err='{ex.Message}' {FormatMemoryDiagnostics()}"
+                $"OpenCV allocation failed after {allocationTimer.Elapsed.TotalSeconds:0.0}s (limit={AllocationRetryTimeoutMs / 1000}s) template='{variant.Key}' templateSize={variant.Template.Width}x{variant.Template.Height} roi={searchArea.Width}x{searchArea.Height} threshold={threshold:0.00} err='{ex.Message}' {FormatMemoryDiagnostics()}"
             );
             return false;
         }
 
+        cancellationToken.WaitHandle.WaitOne(AllocationRetryDelayMs);
         cancellationToken.ThrowIfCancellationRequested();
         _logger?.Warn(
-            $"OpenCV allocation failed template='{variant.Key}' templateSize={variant.Template.Width}x{variant.Template.Height} roi={searchArea.Width}x{searchArea.Height} threshold={threshold:0.00} err='{ex.Message}'; reclaiming memory and retrying once {FormatMemoryDiagnostics()}"
+            $"OpenCV allocation failed elapsed={allocationTimer.Elapsed.TotalSeconds:0.0}s/{AllocationRetryTimeoutMs / 1000}s template='{variant.Key}' templateSize={variant.Template.Width}x{variant.Template.Height} roi={searchArea.Width}x{searchArea.Height} threshold={threshold:0.00} err='{ex.Message}'; reclaiming memory and retrying {FormatMemoryDiagnostics()}"
         );
         ReclaimMemory();
         return true;

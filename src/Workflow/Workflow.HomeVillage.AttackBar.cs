@@ -15,6 +15,7 @@ internal sealed partial class HomeVillageWorkflow
     private const int RefreshSettleDelayMs = 2250;
     private const int RefreshRetryDelayMs = 750;
     private const int RefreshTimeoutMs = 5000;
+    private const int ScanRetryTimeoutMs = 30_000;
 
     internal sealed record DeploymentSlot(
         string TroopKey,
@@ -174,7 +175,8 @@ internal sealed partial class HomeVillageWorkflow
         CancellationToken cancellationToken
     )
     {
-        for (var attempt = 0; attempt <= 2; attempt++)
+        var timer = Stopwatch.StartNew();
+        while (true)
         {
             var result = await ScanAttackBarAsync(
                     ctx,
@@ -192,13 +194,14 @@ internal sealed partial class HomeVillageWorkflow
                 result.Valid
                 || result.Unresolved
                 || IsBattleAborted(ctx, battle, cancellationToken)
+                || timer.ElapsedMilliseconds >= ScanRetryTimeoutMs
             )
             {
                 return (result.Slots, result.Valid);
             }
-        }
 
-        return ([], false);
+            await Vision.DelayAsync(WorkflowEngine.PollMs, cancellationToken).ConfigureAwait(false);
+        }
     }
 
     private async Task<AttackBarScanResult> ScanAttackBarAsync(

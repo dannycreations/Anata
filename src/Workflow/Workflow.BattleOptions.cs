@@ -47,9 +47,9 @@ internal sealed class BattleOptionsHandler(BattleOptionsState state)
 {
     internal const int CheckThrottleMs = 1000;
     private const int CloseTimeoutMs = 10_000;
+    private const int MaxHandleTimeoutMs = 60_000;
     private const int RetryDelayMs = 1000;
     private const int SettleDelayMs = 2000;
-    private const int MaxConsecutivePopups = 5;
 
     private HomeVillageWorkflow? _homeVillage;
 
@@ -160,7 +160,7 @@ internal sealed class BattleOptionsHandler(BattleOptionsState state)
         var resolved = false;
         ImageFrame? lastCleanPage0Frame = null;
 
-        for (var popupIndex = 0; popupIndex < MaxConsecutivePopups; popupIndex++)
+        while (handlingTimer.ElapsedMilliseconds < MaxHandleTimeoutMs)
         {
             await Vision.DelayAsync(SettleDelayMs, cancellationToken).ConfigureAwait(false);
             if (IsStoppedOrTimedOut(ctx, cancellationToken))
@@ -255,7 +255,7 @@ internal sealed class BattleOptionsHandler(BattleOptionsState state)
         if (!resolved)
         {
             ctx.Logger.Error(
-                $"Battle Options popup persisted across {MaxConsecutivePopups} consecutive rounds; aborting popup handling"
+                $"Battle Options popup persisted for {handlingTimer.Elapsed.TotalSeconds:0.0}s (limit={MaxHandleTimeoutMs / 1000}s); aborting popup handling"
             );
             return new BattleOptionsResult(BattleOptionsOutcome.Unresolved, null);
         }
