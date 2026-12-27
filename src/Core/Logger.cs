@@ -259,8 +259,7 @@ internal sealed class Logger(
                 File.Delete(path);
             }
         }
-        catch (Exception ex)
-            when (ex is IOException or UnauthorizedAccessException or FileNotFoundException) { }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }
     }
 
     private static StreamWriter? TryOpen(string logFilePath, out string? error)

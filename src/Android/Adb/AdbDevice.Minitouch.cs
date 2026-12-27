@@ -122,7 +122,7 @@ internal sealed partial class AdbDevice
                         y1.ToString(CultureInfo.InvariantCulture),
                         x2.ToString(CultureInfo.InvariantCulture),
                         y2.ToString(CultureInfo.InvariantCulture),
-                        350.ToString(CultureInfo.InvariantCulture)
+                        "350"
                     ),
                     throwOnNonZeroExit: true,
                     cancellationToken
@@ -392,7 +392,7 @@ internal sealed partial class AdbDevice
             );
         }
 
-        commands.Append(CultureInfo.InvariantCulture, $"u 0\nc\nw 100\n");
+        commands.Append("u 0\nc\nw 100\n");
         return commands.ToString();
     }
 

@@ -4,23 +4,8 @@ using Xunit;
 
 namespace Anata.Tests;
 
-public sealed class VisionTests : IDisposable
+public sealed class VisionTests
 {
-    private readonly string _templatesDirectory = Path.Combine(
-        Path.GetTempPath(),
-        "anata-vision-test-" + Guid.NewGuid().ToString("N")
-    );
-
-    public VisionTests()
-    {
-        Directory.CreateDirectory(_templatesDirectory);
-    }
-
-    public void Dispose()
-    {
-        Directory.Delete(_templatesDirectory, recursive: true);
-    }
-
     private static ImageFrame BlankFrame() => new(new byte[16 * 16 * 4], 16, 16);
 
     private static ImageFrame RedCornerFrame()
@@ -34,19 +19,19 @@ public sealed class VisionTests : IDisposable
     private static VisionSpec RedPixelSpec(ClickSpec? click) =>
         new(Pixels: [new([new PixelPoint(0, 0, 0xFF0000)])], Click: click);
 
-    private Vision CreateVision(
+    private static Vision CreateVision(
         Func<CancellationToken, Task<ImageFrame>> capture,
         List<(int X, int Y, int DelayMs)> taps
     ) =>
         new(
             device: null,
             captureOverride: capture,
-            templatesDirectory: _templatesDirectory,
             tapOverride: (x, y, delayMs, _) =>
             {
                 taps.Add((x, y, delayMs));
                 return Task.CompletedTask;
-            }
+            },
+            loadTemplates: false
         );
 
     [Fact]
@@ -94,7 +79,7 @@ public sealed class VisionTests : IDisposable
         using var vision = new Vision(
             null,
             _ => Task.FromResult(BlankFrame()),
-            _templatesDirectory
+            loadTemplates: false
         );
         var spec = RedPixelSpec(new ClickSpec(new Point(1, 1)));
 

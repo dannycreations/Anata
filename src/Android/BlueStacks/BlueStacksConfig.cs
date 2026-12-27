@@ -140,7 +140,7 @@ internal sealed class BlueStacksConfig(Logger logger, AppConfig config)
             )
             {
                 mismatch =
-                    $"{entries[entryIndex].Key} is {trimmedValue.ToString()}, expected {entries[entryIndex].QuotedValue}";
+                    $"{entries[entryIndex].Key} is {trimmedValue}, expected {entries[entryIndex].QuotedValue}";
                 return false;
             }
 
@@ -320,7 +320,7 @@ internal sealed class BlueStacksConfig(Logger logger, AppConfig config)
                     }
 
                     failureReason =
-                        $"key '{key}' has invalid port '{portText.ToString()}' in '{path}' (expected 1-65535)";
+                        $"key '{key}' has invalid port '{portText}' in '{path}' (expected 1-65535)";
                     return null;
                 }
             }

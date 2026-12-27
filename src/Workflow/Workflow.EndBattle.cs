@@ -224,11 +224,17 @@ internal static class EndBattleReport
     private static bool TryReadCore(ImageFrame frame, out long gold, out long elixir, out int stars)
     {
         var goldRead = Reader.ReadLoot(frame, ScreenCatalog.EndBattleGold);
-        var elixirRead = Reader.ReadLoot(frame, ScreenCatalog.EndBattleElixir);
         gold = goldRead.Value;
-        elixir = elixirRead.Value;
+        if (!goldRead.Valid)
+        {
+            elixir = 0;
+            stars = 0;
+            return false;
+        }
 
-        if (!goldRead.Valid || !elixirRead.Valid)
+        var elixirRead = Reader.ReadLoot(frame, ScreenCatalog.EndBattleElixir);
+        elixir = elixirRead.Value;
+        if (!elixirRead.Valid)
         {
             stars = 0;
             return false;

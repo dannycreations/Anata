@@ -7,6 +7,8 @@ namespace Anata.Tests;
 public sealed class ScreenCatalogTests
 {
     private const int CenterX = 100;
+    private const int FullFrameWidth = 860;
+    private const int FullFrameHeight = 720;
 
     private static ImageFrame FrameWithPixel(int x, int y, byte red, byte green, byte blue)
     {
@@ -23,18 +25,50 @@ public sealed class ScreenCatalogTests
 
     private static ImageFrame FrameWithPixels(params (int X, int Y, int Rgb)[] pixels)
     {
-        const int width = 860;
-        const int height = 720;
-        var rgba = new byte[width * height * 4];
+        var rgba = new byte[FullFrameWidth * FullFrameHeight * 4];
         foreach (var (x, y, rgb) in pixels)
         {
-            var index = (y * width + x) * 4;
+            var index = (y * FullFrameWidth + x) * 4;
             rgba[index] = (byte)((rgb >> 16) & 0xFF);
             rgba[index + 1] = (byte)((rgb >> 8) & 0xFF);
             rgba[index + 2] = (byte)(rgb & 0xFF);
             rgba[index + 3] = 255;
         }
-        return new ImageFrame(rgba, width, height);
+        return new ImageFrame(rgba, FullFrameWidth, FullFrameHeight);
+    }
+
+    private static void StampRect(
+        byte[] rgba,
+        int x,
+        int y,
+        int rectWidth,
+        int rectHeight,
+        int rgb,
+        int limit = int.MaxValue
+    )
+    {
+        var red = (byte)((rgb >> 16) & 0xFF);
+        var green = (byte)((rgb >> 8) & 0xFF);
+        var blue = (byte)(rgb & 0xFF);
+        var written = 0;
+        for (var row = y; row < y + rectHeight; row++)
+        {
+            var rowOffset = row * FullFrameWidth;
+            for (var col = x; col < x + rectWidth; col++)
+            {
+                if (written >= limit)
+                {
+                    return;
+                }
+
+                var index = (rowOffset + col) * 4;
+                rgba[index] = red;
+                rgba[index + 1] = green;
+                rgba[index + 2] = blue;
+                rgba[index + 3] = 255;
+                written++;
+            }
+        }
     }
 
     private static readonly (int X, int Y, int Rgb)[] NextButtonPixels =
@@ -152,45 +186,20 @@ public sealed class ScreenCatalogTests
     public void NetworkConnection_MatchesOnlyWithEnoughPixels()
     {
         var spec = ScreenCatalog.NetworkConnection.Pixels![3];
-        (int X, int Y, int Width, int Height, int MinPixels)[] arcs =
-        [
-            (408, 342, 40, 16, 12),
-            (408, 374, 40, 18, 25),
-            (398, 355, 16, 23, 25),
-            (444, 355, 17, 23, 20),
-        ];
-        (int X, int Y, int Width, int Height)[] cores =
-        [
-            (408, 342, 40, 12),
-            (408, 376, 40, 16),
-            (398, 358, 16, 20),
-            (444, 358, 17, 20),
-        ];
-        (int X, int Y, int Rgb)[] Stamp(int arc, int count) =>
-            Enumerable
-                .Range(cores[arc].Y, cores[arc].Height)
-                .SelectMany(y =>
-                    Enumerable.Range(cores[arc].X, cores[arc].Width).Select(x => (x, y))
-                )
-                .Take(count)
-                .Select(point => (point.x, point.y, 0xFF7824))
-                .ToArray();
-        var allArcs = arcs.Select((_, arc) => Stamp(arc, arcs[arc].MinPixels))
-            .SelectMany(stamp => stamp)
-            .ToArray();
 
-        Assert.True(Vision.MatchPattern(FrameWithPixels(allArcs), spec));
-        var shortRightArc = arcs.Select(
-                (_, arc) => Stamp(arc, arcs[arc].MinPixels - (arc == 3 ? 1 : 0))
-            )
-            .SelectMany(stamp => stamp)
-            .ToArray();
-        Assert.False(Vision.MatchPattern(FrameWithPixels(shortRightArc), spec));
-        var missingTopArc = arcs.Skip(1)
-            .Select((arc, index) => Stamp(index + 1, arc.MinPixels))
-            .SelectMany(stamp => stamp)
-            .ToArray();
-        Assert.False(Vision.MatchPattern(FrameWithPixels(missingTopArc), spec));
+        static ImageFrame BuildArcsFrame(int count0, int count1, int count2, int count3)
+        {
+            var rgba = new byte[FullFrameWidth * FullFrameHeight * 4];
+            StampRect(rgba, 408, 342, 40, 12, 0xFF7824, count0);
+            StampRect(rgba, 408, 376, 40, 16, 0xFF7824, count1);
+            StampRect(rgba, 398, 358, 16, 20, 0xFF7824, count2);
+            StampRect(rgba, 444, 358, 17, 20, 0xFF7824, count3);
+            return new ImageFrame(rgba, FullFrameWidth, FullFrameHeight);
+        }
+
+        Assert.True(Vision.MatchPattern(BuildArcsFrame(12, 25, 25, 20), spec));
+        Assert.False(Vision.MatchPattern(BuildArcsFrame(12, 25, 25, 19), spec));
+        Assert.False(Vision.MatchPattern(BuildArcsFrame(0, 25, 25, 20), spec));
         Assert.False(Vision.MatchPattern(FrameWithPixels(), spec));
     }
 
@@ -216,24 +225,20 @@ public sealed class ScreenCatalogTests
     public void ErrorDialog_RequiresFilledGreyBandAndTealFooterText()
     {
         var spec = ScreenCatalog.ErrorDialog.Pixels![0];
-        var band = Enumerable
-            .Range(230, 391)
-            .SelectMany(x => Enumerable.Range(292, 16).Select(y => (x, y, 0x424242)))
-            .ToArray();
-        var footer = Enumerable
-            .Range(200, 80)
-            .SelectMany(x => Enumerable.Range(412, 10).Select(y => (x, y, 0x80CBC4)))
-            .ToArray();
 
-        Assert.True(Vision.MatchPattern(FrameWithPixels(band.Concat(footer).ToArray()), spec));
-        Assert.False(Vision.MatchPattern(FrameWithPixels(band), spec));
-        Assert.False(
-            Vision.MatchPattern(FrameWithPixels(band[..2813].Concat(footer).ToArray()), spec)
-        );
-        Assert.False(
-            Vision.MatchPattern(FrameWithPixels(band.Concat(footer[..39]).ToArray()), spec)
-        );
-        Assert.False(Vision.MatchPattern(FrameWithPixels(footer), spec));
+        static ImageFrame BuildDialogFrame(int bandLimit, int footerLimit)
+        {
+            var rgba = new byte[FullFrameWidth * FullFrameHeight * 4];
+            StampRect(rgba, 230, 292, 391, 16, 0x424242, bandLimit);
+            StampRect(rgba, 200, 412, 80, 10, 0x80CBC4, footerLimit);
+            return new ImageFrame(rgba, FullFrameWidth, FullFrameHeight);
+        }
+
+        Assert.True(Vision.MatchPattern(BuildDialogFrame(int.MaxValue, int.MaxValue), spec));
+        Assert.False(Vision.MatchPattern(BuildDialogFrame(int.MaxValue, 0), spec));
+        Assert.False(Vision.MatchPattern(BuildDialogFrame(2813, int.MaxValue), spec));
+        Assert.False(Vision.MatchPattern(BuildDialogFrame(int.MaxValue, 39), spec));
+        Assert.False(Vision.MatchPattern(BuildDialogFrame(0, int.MaxValue), spec));
         Assert.False(Vision.MatchPattern(FrameWithPixels(), spec));
     }
 

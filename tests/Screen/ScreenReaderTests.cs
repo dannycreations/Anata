@@ -71,16 +71,7 @@ public sealed class ScreenReaderTests
         var width = region.X + crop.Width;
         var height = region.Y + crop.Height;
         var pixels = new byte[width * height * 4];
-        for (var row = 0; row < crop.Height; row++)
-        {
-            Array.Copy(
-                crop.Rgba,
-                row * crop.Width * 4,
-                pixels,
-                ((region.Y + row) * width + region.X) * 4,
-                crop.Width * 4
-            );
-        }
+        EmbedRegion(pixels, width, crop, region);
         return new ImageFrame(pixels, width, height);
     }
 
@@ -305,47 +296,39 @@ public sealed class ScreenReaderTests
         const int width = 860;
         const int height = 720;
         var pixels = new byte[width * height * 4];
-        EmbedRegion(pixels, width, ScreenCatalog.EndBattleGold, "1795932104067", "gold");
-        EmbedRegion(pixels, width, ScreenCatalog.EndBattleElixir, "1795932104067", "elixir");
-        EmbedRegion(
-            pixels,
-            width,
-            ScreenCatalog.EndBattleBonusPercent,
-            "1795932104067",
-            "bonus-percent"
-        );
-        EmbedRegion(pixels, width, ScreenCatalog.EndBattleBonusGold, "1795932104067", "bonus-gold");
-        EmbedRegion(
-            pixels,
-            width,
-            ScreenCatalog.EndBattleBonusElixir,
-            "1795932104067",
-            "bonus-elixir"
-        );
+        void Embed(Rectangle region, string field) =>
+            EmbedRegion(
+                pixels,
+                width,
+                ScreenFixtures.Load("BattleLootEnd", "1795932104067", field),
+                region
+            );
+
+        Embed(ScreenCatalog.EndBattleGold, "gold");
+        Embed(ScreenCatalog.EndBattleElixir, "elixir");
+        Embed(ScreenCatalog.EndBattleBonusPercent, "bonus-percent");
+        Embed(ScreenCatalog.EndBattleBonusGold, "bonus-gold");
+        Embed(ScreenCatalog.EndBattleBonusElixir, "bonus-elixir");
 
         return new ImageFrame(pixels, width, height);
     }
 
     private static void EmbedRegion(
         byte[] pixels,
-        int width,
-        Rectangle region,
-        string image,
-        string field
+        int frameWidth,
+        ImageFrame crop,
+        Rectangle region
     )
     {
-        var crop = ScreenFixtures.Load("BattleLootEnd", image, field);
-        for (var y = 0; y < crop.Height; y++)
+        for (var row = 0; row < crop.Height; row++)
         {
-            for (var x = 0; x < crop.Width; x++)
-            {
-                var sourceIndex = (y * crop.Width + x) * 4;
-                var targetIndex = ((region.Y + y) * width + region.X + x) * 4;
-                pixels[targetIndex] = crop.Rgba[sourceIndex];
-                pixels[targetIndex + 1] = crop.Rgba[sourceIndex + 1];
-                pixels[targetIndex + 2] = crop.Rgba[sourceIndex + 2];
-                pixels[targetIndex + 3] = crop.Rgba[sourceIndex + 3];
-            }
+            Array.Copy(
+                crop.Rgba,
+                row * crop.Width * 4,
+                pixels,
+                ((region.Y + row) * frameWidth + region.X) * 4,
+                crop.Width * 4
+            );
         }
     }
 

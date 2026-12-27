@@ -778,12 +778,11 @@ internal sealed partial class HomeVillageWorkflow
                         cancellationToken
                     )
                     .ConfigureAwait(false);
+                battle.Heroes.SuppressWardenCheck =
+                    isSpecialDrop
+                    && heroIndex == CsvHeroDeployment.WardenIndex
+                    && (!action.SleepAfter.Parsed || action.SleepAfter.Min < AppConstants.Delay3Ms);
             }
-
-            battle.Heroes.SuppressWardenCheck =
-                isSpecialDrop
-                && heroIndex == CsvHeroDeployment.WardenIndex
-                && (!action.SleepAfter.Parsed || action.SleepAfter.Min < AppConstants.Delay3Ms);
         }
 
         if (IsBattleAborted(ctx, battle, cancellationToken))

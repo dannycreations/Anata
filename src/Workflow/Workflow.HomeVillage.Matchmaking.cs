@@ -412,6 +412,11 @@ internal sealed partial class HomeVillageWorkflow
             cancellationToken,
             ScreenCatalog.CollectorSearchRegion
         );
+        if (levels.Count == 0)
+        {
+            return (0, initialFilled, excludedCount, 0);
+        }
+
         List<Point> centers = [];
         foreach (var collector in filled)
         {

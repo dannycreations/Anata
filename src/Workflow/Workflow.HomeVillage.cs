@@ -431,11 +431,12 @@ internal sealed partial class HomeVillageWorkflow(BattleOptionsHandler battleOpt
             .ConfigureAwait(false);
 
         var battleElapsedMs = battle.Phase.GetBattleElapsedMs(battle.BattleOptions.PausedMs);
+        var pollDelayMs = battle.Heroes.Tracker.AnyPending()
+            ? AppConstants.DelayMs
+            : AppConstants.Delay3Ms;
         if (monitor.Initialized && battleElapsedMs - monitor.LastTickMs < AppConstants.Delay3Ms)
         {
-            return battle.Heroes.Tracker.AnyPending()
-                ? AppConstants.DelayMs
-                : AppConstants.Delay3Ms;
+            return pollDelayMs;
         }
         monitor.LastTickMs = battleElapsedMs;
 
@@ -513,6 +514,10 @@ internal sealed partial class HomeVillageWorkflow(BattleOptionsHandler battleOpt
         {
             monitor.DamageText = damageText;
             monitor.Damage = damage;
+            if (damageText.Length > 0)
+            {
+                ctx.LastDamage = damage;
+            }
             (monitor.WaitMs, monitor.WaitReason) = SelectMonitorWaitWindow(
                 ctx,
                 monitor.DamageText,
@@ -525,9 +530,7 @@ internal sealed partial class HomeVillageWorkflow(BattleOptionsHandler battleOpt
             ctx.Logger.Debug(
                 $"baseline {FormatMonitorStatus(monitor.WaitMs, 0, monitor.Gold, monitor.Elixir, monitor.Dark, monitor.DamageText)} reason='{monitor.WaitReason}' darkPresent={monitor.DarkPresent} lootValid={lootValid}"
             );
-            return battle.Heroes.Tracker.AnyPending()
-                ? AppConstants.DelayMs
-                : AppConstants.Delay3Ms;
+            return pollDelayMs;
         }
 
         if (!lootValid)
@@ -612,7 +615,7 @@ internal sealed partial class HomeVillageWorkflow(BattleOptionsHandler battleOpt
             return RequestEarlyEnd(ctx, battle, $"Ending battle ({monitor.WaitReason})");
         }
 
-        return battle.Heroes.Tracker.AnyPending() ? AppConstants.DelayMs : AppConstants.Delay3Ms;
+        return pollDelayMs;
     }
 
     private static int RequestEarlyEnd(

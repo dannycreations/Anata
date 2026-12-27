@@ -450,49 +450,59 @@ internal sealed partial class HomeVillageWorkflow
                 cleanPage0Frame =
                     firstPageCandidateCount < ExtendedAttackBarMinSlots ? currentScanFrame : null;
             }
-            else if (scanned.Count > 0 && pageSlots.Count > 0)
+            else if (pageSlots.Count > 0)
             {
-                var firstPageTroops = new HashSet<string>(
-                    scanned.Count,
-                    StringComparer.OrdinalIgnoreCase
-                );
-                for (var i = 0; i < scanned.Count; i++)
+                if (scanned.Count == 0)
                 {
-                    firstPageTroops.Add(scanned[i].TroopKey);
-                }
-
-                var startIndex = 0;
-                var lastFirstPageTroop = scanned[^1].TroopKey;
-                for (var i = 0; i < pageSlots.Count; i++)
-                {
-                    if (
-                        string.Equals(
-                            pageSlots[i].TroopKey,
-                            lastFirstPageTroop,
-                            StringComparison.OrdinalIgnoreCase
-                        )
-                    )
-                    {
-                        startIndex = i + 1;
-                        break;
-                    }
-                }
-
-                var added = 0;
-                for (var i = startIndex; i < pageSlots.Count; i++)
-                {
-                    if (!firstPageTroops.Contains(pageSlots[i].TroopKey))
-                    {
-                        scanned.Add(pageSlots[i]);
-                        added++;
-                    }
-                }
-
-                if (added > 0)
-                {
+                    scanned.AddRange(pageSlots);
                     ctx.Logger.Debug(
-                        $"Added {added} unique slot(s) from page=1 startIndex={startIndex} page1Slots={pageSlots.Count}"
+                        $"Added {pageSlots.Count} unique slot(s) from page=1 startIndex=0 page1Slots={pageSlots.Count}"
                     );
+                }
+                else
+                {
+                    var firstPageTroops = new HashSet<string>(
+                        scanned.Count,
+                        StringComparer.OrdinalIgnoreCase
+                    );
+                    for (var i = 0; i < scanned.Count; i++)
+                    {
+                        firstPageTroops.Add(scanned[i].TroopKey);
+                    }
+
+                    var startIndex = 0;
+                    var lastFirstPageTroop = scanned[^1].TroopKey;
+                    for (var i = 0; i < pageSlots.Count; i++)
+                    {
+                        if (
+                            string.Equals(
+                                pageSlots[i].TroopKey,
+                                lastFirstPageTroop,
+                                StringComparison.OrdinalIgnoreCase
+                            )
+                        )
+                        {
+                            startIndex = i + 1;
+                            break;
+                        }
+                    }
+
+                    var added = 0;
+                    for (var i = startIndex; i < pageSlots.Count; i++)
+                    {
+                        if (!firstPageTroops.Contains(pageSlots[i].TroopKey))
+                        {
+                            scanned.Add(pageSlots[i]);
+                            added++;
+                        }
+                    }
+
+                    if (added > 0)
+                    {
+                        ctx.Logger.Debug(
+                            $"Added {added} unique slot(s) from page=1 startIndex={startIndex} page1Slots={pageSlots.Count}"
+                        );
+                    }
                 }
             }
         }
