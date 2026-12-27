@@ -91,12 +91,12 @@ public sealed class WorkflowVillageTests
         );
         Assert.Equal(
             BoatWaitResult.Waiting,
-            village.CheckBoatWait(startTicks + (long)(Stopwatch.Frequency * 5.99))
+            village.CheckBoatWait(startTicks + (long)(Stopwatch.Frequency * 9.99))
         );
 
         Assert.Equal(
             BoatWaitResult.TimedOutRetry,
-            village.CheckBoatWait(startTicks + Stopwatch.Frequency * 6)
+            village.CheckBoatWait(startTicks + Stopwatch.Frequency * 10)
         );
         Assert.True(village.IsSwitchTimerActive);
 
@@ -106,11 +106,11 @@ public sealed class WorkflowVillageTests
         );
         Assert.Equal(
             BoatWaitResult.TimedOutRetry,
-            village.RecordSwitchFailure(startTicks + (long)(Stopwatch.Frequency * 23.99))
+            village.RecordSwitchFailure(startTicks + (long)(Stopwatch.Frequency * 19.99))
         );
         Assert.Equal(
             BoatWaitResult.Exhausted,
-            village.RecordSwitchFailure(startTicks + Stopwatch.Frequency * 24)
+            village.RecordSwitchFailure(startTicks + Stopwatch.Frequency * 20)
         );
         Assert.False(village.IsSwitchTimerActive);
         Assert.Equal(BoatWaitResult.Ready, village.CheckBoatWait(startTicks));

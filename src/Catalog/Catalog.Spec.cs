@@ -467,7 +467,7 @@ internal static partial class ScreenCatalog
                 new PixelPoint(833, 506, 0x5A664A, 15),
             ]),
         ],
-        Click: new(new Rectangle(798, 476, 47, 49), 120)
+        Click: new(new Rectangle(798, 476, 47, 49), AppConstants.DelayMs)
     );
 
     public static readonly VisionSpec BattleStar1 = new(
@@ -769,8 +769,6 @@ internal static partial class ScreenCatalog
         [
             new([
                 new PixelPoint(280, 200, 0xC8712F, 18),
-                new PixelPoint(350, 320, 0x8D7B60, 18),
-                new PixelPoint(500, 360, 0x86785C, 18),
                 new PixelPoint(350, 535, 0x281B0E, 12),
                 new PixelPoint(470, 528, 0x2A1C10, 12),
                 new PixelPoint(200, 650, 0x7A4D39, 18),

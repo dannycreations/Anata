@@ -111,11 +111,6 @@ internal sealed class WorkflowContext(
     Action? onCycleReturnedHome = null
 )
 {
-    private const int ZoomTimeoutMs = 60_000;
-    private const int ZoomOutLoopDelayMs = 50;
-    private const int ZoomBetweenSimpleGesturesMs = 100;
-    private const int ZoomGestureSettleMs = 500;
-
     private string? _zoomScriptContent;
     private bool _warnedZoomUnavailable;
 
@@ -157,8 +152,6 @@ internal sealed class WorkflowContext(
             return null;
         }
 
-        Logger.Info("Zooming out");
-
         for (var simple = 1; simple <= 2; simple++)
         {
             if (State.ShouldStop(cancellationToken))
@@ -181,7 +174,7 @@ internal sealed class WorkflowContext(
             if (simple < 2)
             {
                 await Vision
-                    .DelayAsync(ZoomBetweenSimpleGesturesMs, cancellationToken)
+                    .DelayAsync(AppConstants.DelayMs, cancellationToken)
                     .ConfigureAwait(false);
             }
         }
@@ -190,14 +183,12 @@ internal sealed class WorkflowContext(
         ImageFrame? previousFrame = null;
         var zoomTimer = Stopwatch.StartNew();
         var verificationGestures = 0;
-        while (zoomTimer.ElapsedMilliseconds < ZoomTimeoutMs)
+        while (zoomTimer.ElapsedMilliseconds < AppConstants.Timeout4Ms)
         {
             if (State.ShouldStop(cancellationToken))
             {
                 return null;
             }
-
-            await Vision.DelayAsync(ZoomOutLoopDelayMs, cancellationToken).ConfigureAwait(false);
 
             // Reuse the prior iteration's post-gesture frame as the next baseline
             // so verification only captures once per gesture after the first round.
@@ -228,7 +219,7 @@ internal sealed class WorkflowContext(
         }
 
         Logger.Warn(
-            $"Zoom-out did not stabilize within {ZoomTimeoutMs / 1000}s gestures={verificationGestures} lastMeanDiff={lastMeanDiff:0.00} threshold=2.00; continuing"
+            $"Zoom-out did not stabilize within {AppConstants.Timeout4Ms / 1000}s gestures={verificationGestures} lastMeanDiff={lastMeanDiff:0.00} threshold=2.00; continuing"
         );
         return null;
     }
@@ -248,7 +239,7 @@ internal sealed class WorkflowContext(
         if (_zoomScriptContent is null)
         {
             var scriptPath = Vision.ResolveAssetFile(
-                Path.Combine(AndroidConstants.MinitouchAssetsDirectory, "zoom.minitouch")
+                Path.Combine(AppConstants.MinitouchAssetsDirectory, "zoom.minitouch")
             );
             if (!File.Exists(scriptPath))
             {
@@ -280,7 +271,7 @@ internal sealed class WorkflowContext(
         }
 
         _warnedZoomUnavailable = false;
-        await Vision.DelayAsync(ZoomGestureSettleMs, cancellationToken).ConfigureAwait(false);
+        await Vision.DelayAsync(AppConstants.Delay2Ms, cancellationToken).ConfigureAwait(false);
 
         if (before is null)
         {
@@ -366,9 +357,9 @@ internal sealed class WorkflowContext(
         Logger.Warn($"Restarting game: {reason}");
         Logger.Info("Restarting the game");
         await Device.StopGameAsync(cancellationToken).ConfigureAwait(false);
-        await Vision.DelayAsync(1000, cancellationToken).ConfigureAwait(false);
+        await Vision.DelayAsync(AppConstants.Delay3Ms, cancellationToken).ConfigureAwait(false);
         await Device.LaunchGameAsync(cancellationToken).ConfigureAwait(false);
-        await Vision.DelayAsync(1000, cancellationToken).ConfigureAwait(false);
+        await Vision.DelayAsync(AppConstants.Delay3Ms, cancellationToken).ConfigureAwait(false);
         State.Restart = true;
     }
 
@@ -376,7 +367,7 @@ internal sealed class WorkflowContext(
     {
         Logger.Info("Rebooting Android");
         await Device.ShellAsync("reboot", cancellationToken).ConfigureAwait(false);
-        await Vision.DelayAsync(1000, cancellationToken).ConfigureAwait(false);
+        await Vision.DelayAsync(AppConstants.Delay3Ms, cancellationToken).ConfigureAwait(false);
     }
 
     public async Task<bool> RestartIfTimedOutAsync(
@@ -401,21 +392,10 @@ internal sealed class WorkflowContext(
 }
 
 internal sealed class WorkflowEngine(
-    int modalResetTimeoutMs = WorkflowEngine.DefaultModalResetTimeoutMs,
-    int modalRestartTimeoutMs = WorkflowEngine.DefaultModalRestartTimeoutMs
+    int modalResetTimeoutMs = AppConstants.TimeoutMs,
+    int modalRestartTimeoutMs = AppConstants.Timeout3Ms
 )
 {
-    public const int PollMs = 250;
-
-    private const int DefaultModalResetTimeoutMs = 10_000;
-    private const int DefaultModalRestartTimeoutMs = 30_000;
-    private const int GameAliveCheckIntervalMs = 3000;
-    private const int GameDeadConfirmTimeoutMs = 3_000;
-    private const int UnmatchedTimeoutMs = 120_000;
-    private const int UnmatchedStatusLogIntervalMs = 10_000;
-    private const int MainScreenWaitTimeoutMs = 105_000;
-    private const int MainScreenRecoveryTimeoutMs = 180_000;
-
     private readonly List<ScreenRule> _rules = [];
     private readonly List<Action> _cycleResets = [];
     private readonly List<Action> _restartResets = [];
@@ -521,7 +501,7 @@ internal sealed class WorkflowEngine(
         var matched = MatchRule(ctx);
         if (matched is null)
         {
-            return (null, PollMs);
+            return (null, AppConstants.DelayMs);
         }
 
         var delayMs = await matched.HandleAsync(ctx, cancellationToken).ConfigureAwait(false);
@@ -636,7 +616,7 @@ internal sealed class WorkflowEngine(
             return false;
         }
 
-        if (_gameDeadTimer.ElapsedMilliseconds < GameDeadConfirmTimeoutMs)
+        if (_gameDeadTimer.ElapsedMilliseconds < AppConstants.TimeoutMs)
         {
             return false;
         }
@@ -665,10 +645,10 @@ internal sealed class WorkflowEngine(
             if (await ConfirmGameDeadAsync(ctx, cancellationToken).ConfigureAwait(false))
             {
                 _mainScreenRecoveryTimer ??= Stopwatch.StartNew();
-                if (_mainScreenRecoveryTimer.ElapsedMilliseconds >= MainScreenRecoveryTimeoutMs)
+                if (_mainScreenRecoveryTimer.ElapsedMilliseconds >= AppConstants.Timeout5Ms)
                 {
                     ctx.Logger.Warn(
-                        $"Game stayed dead for {_mainScreenRecoveryTimer.Elapsed.TotalSeconds:0.0}s (limit={MainScreenRecoveryTimeoutMs / 1000}s) during startup; rebooting Android"
+                        $"Game stayed dead for {_mainScreenRecoveryTimer.Elapsed.TotalSeconds:0.0}s (limit={AppConstants.Timeout5Ms / 1000}s) during startup; rebooting Android"
                     );
                     _mainScreenRecoveryTimer = null;
                     await ctx.RebootAndroidAsync(cancellationToken).ConfigureAwait(false);
@@ -677,19 +657,19 @@ internal sealed class WorkflowEngine(
                 }
 
                 await ctx.RestartGameAsync(
-                        $"Game not running while waiting for main screen elapsed={_mainScreenRecoveryTimer.Elapsed.TotalSeconds:0.0}s/{MainScreenRecoveryTimeoutMs / 1000}s",
+                        $"Game not running while waiting for main screen elapsed={_mainScreenRecoveryTimer.Elapsed.TotalSeconds:0.0}s/{AppConstants.Timeout5Ms / 1000}s",
                         cancellationToken
                     )
                     .ConfigureAwait(false);
                 _mainScreenWaitTimer = null;
                 ctx.State.Restart = false;
-                return 1000;
+                return AppConstants.Delay3Ms;
             }
 
-            if (_mainScreenWaitTimer.ElapsedMilliseconds >= MainScreenWaitTimeoutMs)
+            if (_mainScreenWaitTimer.ElapsedMilliseconds >= AppConstants.Timeout5Ms)
             {
                 ctx.Logger.Warn(
-                    $"Timed out waiting for main screen elapsed={_mainScreenWaitTimer.Elapsed.TotalSeconds:0.0}s limit={MainScreenWaitTimeoutMs / 1000}s; rebooting Android"
+                    $"Timed out waiting for main screen elapsed={_mainScreenWaitTimer.Elapsed.TotalSeconds:0.0}s limit={AppConstants.Timeout5Ms / 1000}s; rebooting Android"
                 );
                 _mainScreenRecoveryTimer = null;
                 await ctx.RebootAndroidAsync(cancellationToken).ConfigureAwait(false);
@@ -697,20 +677,14 @@ internal sealed class WorkflowEngine(
                 return 0;
             }
 
-            return 1000;
+            return AppConstants.Delay3Ms;
         }
 
         _unmatchedTimer ??= Stopwatch.StartNew();
         _lastAliveCheck ??= Stopwatch.StartNew();
 
-        if (!_loggedWaiting)
-        {
-            _loggedWaiting = true;
-            ctx.Logger.Info("Waiting for recognized screen");
-        }
-
         var elapsedMs = _unmatchedTimer.ElapsedMilliseconds;
-        if (elapsedMs - _lastUnmatchedLogMs >= UnmatchedStatusLogIntervalMs)
+        if (elapsedMs - _lastUnmatchedLogMs >= AppConstants.TimeoutMs)
         {
             _lastUnmatchedLogMs = elapsedMs;
             ctx.Logger.Debug(
@@ -718,13 +692,13 @@ internal sealed class WorkflowEngine(
             );
         }
 
-        if (_lastAliveCheck.ElapsedMilliseconds >= GameAliveCheckIntervalMs)
+        if (_lastAliveCheck.ElapsedMilliseconds >= AppConstants.Delay3Ms)
         {
             _lastAliveCheck.Restart();
             if (await ConfirmGameDeadAsync(ctx, cancellationToken).ConfigureAwait(false))
             {
                 await ctx.RestartGameAsync(
-                        $"Game process not running for {GameDeadConfirmTimeoutMs / 1000}s",
+                        $"Game process not running for {AppConstants.TimeoutMs / 1000}s",
                         cancellationToken
                     )
                     .ConfigureAwait(false);
@@ -732,17 +706,17 @@ internal sealed class WorkflowEngine(
             }
         }
 
-        if (elapsedMs >= UnmatchedTimeoutMs)
+        if (elapsedMs >= AppConstants.Timeout5Ms)
         {
             await ctx.RestartGameAsync(
-                    $"No screen matched within {UnmatchedTimeoutMs / 1000}s",
+                    $"No screen matched within {AppConstants.Timeout5Ms / 1000}s",
                     cancellationToken
                 )
                 .ConfigureAwait(false);
             return 0;
         }
 
-        return PollMs;
+        return AppConstants.DelayMs;
     }
 
     private void EnsureSorted()
@@ -768,8 +742,8 @@ internal sealed class WorkflowEngine(
         if (timer is null)
         {
             ctx.Logger.Info("Find button unavailable; waiting for cooldown");
-            ctx.Logger.Debug($"timeoutMs={timeoutMs} pollMs={PollMs}");
-            return (Stopwatch.StartNew(), PollMs);
+            ctx.Logger.Debug($"timeoutMs={timeoutMs} pollMs={AppConstants.DelayMs}");
+            return (Stopwatch.StartNew(), AppConstants.DelayMs);
         }
 
         if (timer.ElapsedMilliseconds >= timeoutMs)
@@ -782,7 +756,7 @@ internal sealed class WorkflowEngine(
             return (null, 0);
         }
 
-        return (timer, PollMs);
+        return (timer, AppConstants.DelayMs);
     }
 
     public static async Task<bool> TryActivateBattleSpeedAsync(

@@ -16,8 +16,6 @@ internal sealed partial class HomeVillageWorkflow
     private const int FilterMatchAnd = 1;
     private const int FilterMatchOr = 2;
     private const int FilterMatchPlus = 3;
-    private const int MatchmakingTimeoutMs = 120_000;
-    private const int WaitStatusLogIntervalMs = 10_000;
 
     private int _searchCount;
     private Stopwatch? _waitTimer;
@@ -114,7 +112,7 @@ internal sealed partial class HomeVillageWorkflow
         ResetFindUnavailable();
         ResetMatchmakingWait();
 
-        return WorkflowEngine.PollMs;
+        return AppConstants.DelayMs;
     }
 
     private async Task<int> HandleFindMatchUnavailableAsync(
@@ -126,7 +124,7 @@ internal sealed partial class HomeVillageWorkflow
             .HandleFindUnavailableAsync(
                 ctx,
                 _findUnavailableTimer,
-                BattleTimeoutMs,
+                AppConstants.Timeout6Ms,
                 cancellationToken
             )
             .ConfigureAwait(false);
@@ -146,7 +144,7 @@ internal sealed partial class HomeVillageWorkflow
         _searchCount = 0;
         ResetMatchmakingWait();
 
-        return WorkflowEngine.PollMs;
+        return AppConstants.DelayMs;
     }
 
     private async Task<int> HandleSearchingForOpponentsAsync(
@@ -157,7 +155,7 @@ internal sealed partial class HomeVillageWorkflow
         ResetFindUnavailable();
         await RecordWaitAsync(ctx, "searching for opponents", cancellationToken)
             .ConfigureAwait(false);
-        return WorkflowEngine.PollMs;
+        return AppConstants.DelayMs;
     }
 
     private async Task<int> HandleNextButtonScoutingAsync(
@@ -203,7 +201,7 @@ internal sealed partial class HomeVillageWorkflow
         {
             await RecordWaitAsync(ctx, "unreadable gold OCR", cancellationToken)
                 .ConfigureAwait(false);
-            return WorkflowEngine.PollMs;
+            return AppConstants.DelayMs;
         }
 
         var elixirRead = Reader.ReadLoot(frame, ScreenCatalog.VillageElixir, cancellationToken);
@@ -211,7 +209,7 @@ internal sealed partial class HomeVillageWorkflow
         {
             await RecordWaitAsync(ctx, "unreadable elixir OCR", cancellationToken)
                 .ConfigureAwait(false);
-            return WorkflowEngine.PollMs;
+            return AppConstants.DelayMs;
         }
 
         var darkRead = needsDark
@@ -225,7 +223,7 @@ internal sealed partial class HomeVillageWorkflow
         {
             await RecordWaitAsync(ctx, "unreadable dark elixir OCR", cancellationToken)
                 .ConfigureAwait(false);
-            return WorkflowEngine.PollMs;
+            return AppConstants.DelayMs;
         }
 
         _searchCount++;
@@ -289,7 +287,7 @@ internal sealed partial class HomeVillageWorkflow
             .ConfigureAwait(false);
 
         ResetMatchmakingWait();
-        return WorkflowEngine.PollMs;
+        return AppConstants.DelayMs;
     }
 
     private async Task RecordWaitAsync(
@@ -312,7 +310,7 @@ internal sealed partial class HomeVillageWorkflow
         }
 
         var elapsedMs = _waitTimer.ElapsedMilliseconds;
-        if (elapsedMs - _lastWaitLogMs >= WaitStatusLogIntervalMs)
+        if (elapsedMs - _lastWaitLogMs >= AppConstants.TimeoutMs)
         {
             _lastWaitLogMs = elapsedMs;
             ctx.Logger.Info(
@@ -320,11 +318,11 @@ internal sealed partial class HomeVillageWorkflow
             );
         }
 
-        if (elapsedMs >= MatchmakingTimeoutMs)
+        if (elapsedMs >= AppConstants.Timeout5Ms)
         {
             ResetMatchmakingWait();
             await ctx.RestartGameAsync(
-                    $"Timed out waiting for Home Village battle screen state='{reason}' elapsed={elapsedMs / 1000.0:0.0}s limit={MatchmakingTimeoutMs / 1000}s",
+                    $"Timed out waiting for Home Village battle screen state='{reason}' elapsed={elapsedMs / 1000.0:0.0}s limit={AppConstants.Timeout5Ms / 1000}s",
                     cancellationToken
                 )
                 .ConfigureAwait(false);

@@ -16,8 +16,6 @@ internal enum ObstacleCheckOutcome
 
 internal static class WorkflowRunner
 {
-    private const int ObstacleCheckTimeoutMs = 15_000;
-
     internal static (
         AppConfig Config,
         string Directory,
@@ -119,10 +117,10 @@ internal static class WorkflowRunner
             }
 
             modalTimer ??= Stopwatch.StartNew();
-            if (modalTimer.ElapsedMilliseconds >= ObstacleCheckTimeoutMs)
+            if (modalTimer.ElapsedMilliseconds >= AppConstants.TimeoutMs)
             {
                 logger.Warn(
-                    $"Obstacles unresolved after {ObstacleCheckTimeoutMs / 1000}s; requesting restart"
+                    $"Obstacles unresolved after {AppConstants.TimeoutMs / 1000}s; requesting restart"
                 );
                 state.Restart = true;
                 return ObstacleCheckOutcome.Restart;
@@ -151,7 +149,7 @@ internal static class WorkflowRunner
 
         var (adbPath, adbSerial) = ResolveConnection(config, adbPathOverride, serialOverride);
         logger.Debug(
-            $"Session env date={DateTime.Now:yyyy-MM-dd} os='{Environment.OSVersion}' runtime='{Environment.Version}' arch={(Environment.Is64BitProcess ? "x64" : "x86")} expectedDisplay={AndroidConstants.ScreenWidth}x{AndroidConstants.ScreenHeight}@{AndroidConstants.DisplayDpi}dpi/{AndroidConstants.DisplayFps}fps protectY={ScreenCatalog.AttackBarProtectY} root='{AppConfig.RootDirectory}'"
+            $"Session env date={DateTime.Now:yyyy-MM-dd} os='{Environment.OSVersion}' runtime='{Environment.Version}' arch={(Environment.Is64BitProcess ? "x64" : "x86")} expectedDisplay={AppConstants.ScreenWidth}x{AppConstants.ScreenHeight}@{AppConstants.DisplayDpi}dpi/{AppConstants.DisplayFps}fps protectY={ScreenCatalog.AttackBarProtectY} root='{AppConfig.RootDirectory}'"
         );
         logger.Debug(
             $"Connection instance='{config.EmulatorInstance}' serial={adbSerial} adb='{adbPath}' emulator='{config.EmulatorPath}'"
@@ -265,12 +263,14 @@ internal static class WorkflowRunner
                 catch (DeviceOfflineException ex)
                 {
                     logger.Warn(
-                        $"Emulator went offline ({ex.Message}); resetting ADB streams, closing instance, retrying in 1000ms"
+                        $"Emulator went offline ({ex.Message}); resetting ADB streams, closing instance, retrying in {AppConstants.Delay3Ms}ms"
                     );
                     await device.ResetAsync(cancellationToken).ConfigureAwait(false);
                     launcher.CloseInstance(cancellationToken);
                     engine.ResetAllForRestart(ctx);
-                    await Vision.DelayAsync(1000, cancellationToken).ConfigureAwait(false);
+                    await Vision
+                        .DelayAsync(AppConstants.Delay3Ms, cancellationToken)
+                        .ConfigureAwait(false);
                 }
             }
         }

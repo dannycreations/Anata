@@ -14,29 +14,15 @@ internal sealed partial class AdbDevice
 
     private const int MinitouchNormalizedMax = 32767;
 
-    private const int FallbackSwipeDurationMs = 350;
-
-    private const int MinitouchStartupDelayMs = 100;
-
-    private const int DragMoveStepPixels = 10;
-
-    private const int DragMoveWaitMs = 5;
-
-    private const int DragStartWaitMs = 100;
-
-    private const int DragEndWaitMs = 90;
-
-    private static readonly TimeSpan MinitouchWriteTimeout = TimeSpan.FromSeconds(15);
-
     private readonly SemaphoreSlim _tapGate = new(1, 1);
 
     private Process? _minitouchProcess;
 
     private Stream? _minitouchStdin;
 
-    private int _minitouchWidth = AndroidConstants.ScreenWidth;
+    private int _minitouchWidth = AppConstants.ScreenWidth;
 
-    private int _minitouchHeight = AndroidConstants.ScreenHeight;
+    private int _minitouchHeight = AppConstants.ScreenHeight;
 
     private bool? _minitouchBinaryReady;
 
@@ -71,7 +57,7 @@ internal sealed partial class AdbDevice
                     _minitouchBinaryReady = false;
                     _warnedMinitouchFallback = true;
                     _logger?.Warn(
-                        $"Failed to prepare minitouch binary serial={_serial} remote='{AndroidConstants.MinitouchRemotePath}' err='{ex.GetType().Name}: {ex.Message}'; disabling minitouch and falling back to 'adb shell input'"
+                        $"Failed to prepare minitouch binary serial={_serial} remote='{AppConstants.MinitouchRemotePath}' err='{ex.GetType().Name}: {ex.Message}'; disabling minitouch and falling back to 'adb shell input'"
                     );
                     return false;
                 }
@@ -136,7 +122,7 @@ internal sealed partial class AdbDevice
                         y1.ToString(CultureInfo.InvariantCulture),
                         x2.ToString(CultureInfo.InvariantCulture),
                         y2.ToString(CultureInfo.InvariantCulture),
-                        FallbackSwipeDurationMs.ToString(CultureInfo.InvariantCulture)
+                        350.ToString(CultureInfo.InvariantCulture)
                     ),
                     throwOnNonZeroExit: true,
                     cancellationToken
@@ -184,7 +170,7 @@ internal sealed partial class AdbDevice
                 var buffer = ArrayPool<byte>.Shared.Rent(maxByteCount);
                 var byteCount = 0;
                 using var timeoutCts = CancellationTokenSource.CreateLinkedTokenSource(linkedToken);
-                timeoutCts.CancelAfter(MinitouchWriteTimeout);
+                timeoutCts.CancelAfter(AppConstants.TimeoutMs);
                 try
                 {
                     // Dispose the cancellation callback before any catch block disposes the process.
@@ -212,7 +198,7 @@ internal sealed partial class AdbDevice
                     _warnedMinitouchFallback = true;
                     _logger?.Warn(
                         timeoutCts.IsCancellationRequested
-                            ? $"Minitouch write timed out serial={_serial} timeout={MinitouchWriteTimeout.TotalSeconds:0}s bytes={byteCount}; killing minitouch and falling back to 'adb shell input'"
+                            ? $"Minitouch write timed out serial={_serial} timeout={AppConstants.TimeoutMs / 1000}s bytes={byteCount}; killing minitouch and falling back to 'adb shell input'"
                             : $"Minitouch pipe broke serial={_serial} bytes={byteCount} err='{ex.GetType().Name}: {ex.Message}'; killing minitouch and falling back to 'adb shell input'"
                     );
                     return false;
@@ -258,14 +244,14 @@ internal sealed partial class AdbDevice
 
             if (
                 !TryStartPersistentProcess(
-                    DeviceArguments("shell", AndroidConstants.MinitouchRemotePath + " -i"),
+                    DeviceArguments("shell", AppConstants.MinitouchRemotePath + " -i"),
                     out var process
                 )
             )
             {
                 _warnedMinitouchFallback = true;
                 _logger?.Warn(
-                    $"Failed to launch minitouch serial={_serial} cmd='{AndroidConstants.MinitouchRemotePath} -i' adb='{_adbPath}'; falling back to 'adb shell input'"
+                    $"Failed to launch minitouch serial={_serial} cmd='{AppConstants.MinitouchRemotePath} -i' adb='{_adbPath}'; falling back to 'adb shell input'"
                 );
                 return false;
             }
@@ -274,13 +260,13 @@ internal sealed partial class AdbDevice
             _minitouchProcess = process;
             _minitouchStdin = process.StandardInput.BaseStream;
 
-            await Task.Delay(MinitouchStartupDelayMs, cancellationToken).ConfigureAwait(false);
+            await Task.Delay(AppConstants.DelayMs, cancellationToken).ConfigureAwait(false);
             if (process.HasExited)
             {
                 _warnedMinitouchFallback = true;
                 _minitouchBinaryReady = false;
                 _logger?.Warn(
-                    $"Minitouch exited immediately serial={_serial} exit={process.ExitCode} path='{AndroidConstants.MinitouchRemotePath}' after={MinitouchStartupDelayMs}ms; disabling minitouch and falling back to 'adb shell input'"
+                    $"Minitouch exited immediately serial={_serial} exit={process.ExitCode} path='{AppConstants.MinitouchRemotePath}' after={AppConstants.DelayMs}ms; disabling minitouch and falling back to 'adb shell input'"
                 );
                 StopMinitouchProcess();
                 return false;
@@ -315,9 +301,9 @@ internal sealed partial class AdbDevice
     private async Task<bool> EnsureMinitouchBinaryCoreAsync(CancellationToken cancellationToken)
     {
         var existsOutput = await ShellAsync(
-                $"test -f {AndroidConstants.MinitouchRemotePath} "
-                    + $"&& test -s {AndroidConstants.MinitouchRemotePath} "
-                    + $"&& (test -x {AndroidConstants.MinitouchRemotePath} || chmod 755 {AndroidConstants.MinitouchRemotePath}) "
+                $"test -f {AppConstants.MinitouchRemotePath} "
+                    + $"&& test -s {AppConstants.MinitouchRemotePath} "
+                    + $"&& (test -x {AppConstants.MinitouchRemotePath} || chmod 755 {AppConstants.MinitouchRemotePath}) "
                     + "&& echo 1",
                 cancellationToken
             )
@@ -326,13 +312,13 @@ internal sealed partial class AdbDevice
         {
             _minitouchBinaryReady = true;
             _logger?.Debug(
-                $"Minitouch binary present serial={_serial} remote='{AndroidConstants.MinitouchRemotePath}'; skipping push"
+                $"Minitouch binary present serial={_serial} remote='{AppConstants.MinitouchRemotePath}'; skipping push"
             );
             return true;
         }
 
         var localMinitouchBinaryPath = Vision.ResolveAssetFile(
-            Path.Combine(AndroidConstants.MinitouchAssetsDirectory, "minitouch")
+            Path.Combine(AppConstants.MinitouchAssetsDirectory, "minitouch")
         );
         if (!File.Exists(localMinitouchBinaryPath))
         {
@@ -349,7 +335,7 @@ internal sealed partial class AdbDevice
         }
 
         _logger?.Debug(
-            $"Pushing minitouch binary serial={_serial} local='{localMinitouchBinaryPath}' temp='{MinitouchTempRemotePath}' dest='{AndroidConstants.MinitouchRemotePath}'"
+            $"Pushing minitouch binary serial={_serial} local='{localMinitouchBinaryPath}' temp='{MinitouchTempRemotePath}' dest='{AppConstants.MinitouchRemotePath}'"
         );
         await RunAsync(
                 DeviceArguments("push", localMinitouchBinaryPath, MinitouchTempRemotePath),
@@ -360,9 +346,9 @@ internal sealed partial class AdbDevice
         await RunAsync(
                 DeviceArguments(
                     "shell",
-                    $"(cp {MinitouchTempRemotePath} {AndroidConstants.MinitouchRemotePath} 2>/dev/null "
-                        + $"|| test -x {AndroidConstants.MinitouchRemotePath}) "
-                        + $"&& chmod 755 {AndroidConstants.MinitouchRemotePath}"
+                    $"(cp {MinitouchTempRemotePath} {AppConstants.MinitouchRemotePath} 2>/dev/null "
+                        + $"|| test -x {AppConstants.MinitouchRemotePath}) "
+                        + $"&& chmod 755 {AppConstants.MinitouchRemotePath}"
                 ),
                 throwOnNonZeroExit: true,
                 cancellationToken
@@ -370,7 +356,7 @@ internal sealed partial class AdbDevice
             .ConfigureAwait(false);
         _minitouchBinaryReady = true;
         _logger?.Debug(
-            $"Installed minitouch binary serial={_serial} dest='{AndroidConstants.MinitouchRemotePath}'"
+            $"Installed minitouch binary serial={_serial} dest='{AppConstants.MinitouchRemotePath}'"
         );
         return true;
     }
@@ -390,11 +376,11 @@ internal sealed partial class AdbDevice
     private static string DragCommands(int x1, int y1, int x2, int y2, int width, int height)
     {
         var distance = Math.Max(Math.Abs(x2 - x1), Math.Abs(y2 - y1));
-        var steps = Math.Max(1, distance / DragMoveStepPixels);
+        var steps = Math.Max(1, distance / 10);
         var commands = new StringBuilder(96 + steps * 36);
         commands.Append(
             CultureInfo.InvariantCulture,
-            $"d 0 {ToNormalized(x1, width)} {ToNormalized(y1, height)} {MinitouchPressure}\nc\nw {DragStartWaitMs}\n"
+            $"d 0 {ToNormalized(x1, width)} {ToNormalized(y1, height)} {MinitouchPressure}\nc\nw 100\n"
         );
         for (var step = 1; step <= steps; step++)
         {
@@ -402,11 +388,11 @@ internal sealed partial class AdbDevice
             var y = y1 + (y2 - y1) * step / steps;
             commands.Append(
                 CultureInfo.InvariantCulture,
-                $"m 0 {ToNormalized(x, width)} {ToNormalized(y, height)} {MinitouchPressure}\nc\nw {DragMoveWaitMs}\n"
+                $"m 0 {ToNormalized(x, width)} {ToNormalized(y, height)} {MinitouchPressure}\nc\nw 5\n"
             );
         }
 
-        commands.Append(CultureInfo.InvariantCulture, $"u 0\nc\nw {DragEndWaitMs}\n");
+        commands.Append(CultureInfo.InvariantCulture, $"u 0\nc\nw 100\n");
         return commands.ToString();
     }
 

@@ -10,12 +10,6 @@ internal sealed partial class HomeVillageWorkflow
     private const int UnknownAttackBarPage = -1;
     private const int MaxAttackBarSlots = 12;
     private const int ExtendedAttackBarMinSlots = 11;
-    private const int AttackBarDragForwardSettleMs = 400;
-    private const int AttackBarDragBackSettleMs = 300;
-    private const int RefreshSettleDelayMs = 2250;
-    private const int RefreshRetryDelayMs = 750;
-    private const int RefreshTimeoutMs = 5000;
-    private const int ScanRetryTimeoutMs = 30_000;
 
     internal sealed record DeploymentSlot(
         string TroopKey,
@@ -83,7 +77,7 @@ internal sealed partial class HomeVillageWorkflow
             return (false, null);
         }
 
-        await Vision.DelayAsync(RefreshSettleDelayMs, cancellationToken).ConfigureAwait(false);
+        await Vision.DelayAsync(AppConstants.Delay4Ms, cancellationToken).ConfigureAwait(false);
 
         var attackBar = battle.AttackBar;
         var previousBar = attackBar.Slots.ToList();
@@ -125,12 +119,12 @@ internal sealed partial class HomeVillageWorkflow
                 );
             }
 
-            if (complete || refreshTimer.ElapsedMilliseconds >= RefreshTimeoutMs)
+            if (complete || refreshTimer.ElapsedMilliseconds >= AppConstants.TimeoutMs)
             {
                 break;
             }
 
-            await Vision.DelayAsync(RefreshRetryDelayMs, cancellationToken).ConfigureAwait(false);
+            await Vision.DelayAsync(AppConstants.Delay2Ms, cancellationToken).ConfigureAwait(false);
         }
 
         if (
@@ -194,13 +188,13 @@ internal sealed partial class HomeVillageWorkflow
                 result.Valid
                 || result.Unresolved
                 || IsBattleAborted(ctx, battle, cancellationToken)
-                || timer.ElapsedMilliseconds >= ScanRetryTimeoutMs
+                || timer.ElapsedMilliseconds >= AppConstants.Timeout3Ms
             )
             {
                 return (result.Slots, result.Valid);
             }
 
-            await Vision.DelayAsync(WorkflowEngine.PollMs, cancellationToken).ConfigureAwait(false);
+            await Vision.DelayAsync(AppConstants.DelayMs, cancellationToken).ConfigureAwait(false);
         }
     }
 
@@ -636,10 +630,7 @@ internal sealed partial class HomeVillageWorkflow
         attackBar.Page = targetPage;
         attackBar.ClearSelection();
         await Vision
-            .DelayAsync(
-                forward ? AttackBarDragForwardSettleMs : AttackBarDragBackSettleMs,
-                cancellationToken
-            )
+            .DelayAsync(forward ? AppConstants.Delay2Ms : AppConstants.Delay2Ms, cancellationToken)
             .ConfigureAwait(false);
     }
 

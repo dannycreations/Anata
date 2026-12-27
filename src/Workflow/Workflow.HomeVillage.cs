@@ -10,14 +10,6 @@ namespace Anata.Workflow;
 
 internal sealed partial class HomeVillageWorkflow(BattleOptionsHandler battleOptions)
 {
-    private const int PrepareTimeoutMs = 30_000;
-    private const int BattleTimeoutMs = 180_000;
-    private const int BattleStatusHeartbeatMs = 10_000;
-    private const int BattleEndPollMs = 1000;
-    private const int BattleEndHeroPollMs = 250;
-    private const int InvalidLootOcrTimeoutMs = 120_000;
-    private const int ReturnHomeTimeoutMs = 30_000;
-
     private sealed class MonitorState
     {
         public bool Initialized { get; set; }
@@ -31,7 +23,7 @@ internal sealed partial class HomeVillageWorkflow(BattleOptionsHandler battleOpt
         public string WaitReason { get; set; } = string.Empty;
         public long WaitStartMs { get; set; }
         public long LastStatusLogMs { get; set; }
-        public long LastTickMs { get; set; } = -BattleEndPollMs;
+        public long LastTickMs { get; set; } = -AppConstants.Delay3Ms;
         public long? InvalidSinceMs { get; set; }
     }
 
@@ -117,7 +109,10 @@ internal sealed partial class HomeVillageWorkflow(BattleOptionsHandler battleOpt
             {
                 // Started mid-battle without scouting (EndBattleButton visible, NextButton absent):
                 // monitor only so a full script is not replayed onto an already-active attack.
-                var monitorPhase = new AttackPhase(PrepareTimeoutMs, BattleTimeoutMs);
+                var monitorPhase = new AttackPhase(
+                    AppConstants.Timeout3Ms,
+                    AppConstants.Timeout6Ms
+                );
                 monitorPhase.EnsureBattleTimerStarted(_battleOptions.State.PausedMs);
                 var emptyDropVectors = new Dictionary<string, IReadOnlyList<Point>>(
                     StringComparer.OrdinalIgnoreCase
@@ -174,17 +169,17 @@ internal sealed partial class HomeVillageWorkflow(BattleOptionsHandler battleOpt
                     battle.ReturnHomeTimer,
                     battle.ReturnHomePausedBaselineMs,
                     battle.BattleOptions.PausedMs
-                ) >= ReturnHomeTimeoutMs
+                ) >= AppConstants.Timeout3Ms
             )
             {
                 ctx.Logger.Warn(
-                    $"Timed out returning to Home Village limit={ReturnHomeTimeoutMs / 1000}s"
+                    $"Timed out returning to Home Village limit={AppConstants.Timeout3Ms / 1000}s"
                 );
                 ResetBattle();
                 _battleOptions.State.Reset();
             }
 
-            return WorkflowEngine.PollMs;
+            return AppConstants.DelayMs;
         }
 
         if (
@@ -235,7 +230,7 @@ internal sealed partial class HomeVillageWorkflow(BattleOptionsHandler battleOpt
 
     private async Task PrepareAndScanAsync(WorkflowContext ctx, CancellationToken cancellationToken)
     {
-        var phase = new AttackPhase(PrepareTimeoutMs, BattleTimeoutMs);
+        var phase = new AttackPhase(AppConstants.Timeout3Ms, AppConstants.Timeout6Ms);
         phase.EnsurePrepareTimerStarted(_battleOptions.State.PausedMs);
         ctx.BattleEntered = true;
 
@@ -421,7 +416,7 @@ internal sealed partial class HomeVillageWorkflow(BattleOptionsHandler battleOpt
                     cancellationToken
                 )
                 .ConfigureAwait(false);
-            monitor.LastTickMs = -BattleEndPollMs;
+            monitor.LastTickMs = -AppConstants.Delay3Ms;
             return 0;
         }
 
@@ -436,9 +431,11 @@ internal sealed partial class HomeVillageWorkflow(BattleOptionsHandler battleOpt
             .ConfigureAwait(false);
 
         var battleElapsedMs = battle.Phase.GetBattleElapsedMs(battle.BattleOptions.PausedMs);
-        if (monitor.Initialized && battleElapsedMs - monitor.LastTickMs < BattleEndPollMs)
+        if (monitor.Initialized && battleElapsedMs - monitor.LastTickMs < AppConstants.Delay3Ms)
         {
-            return battle.Heroes.Tracker.AnyPending() ? BattleEndHeroPollMs : BattleEndPollMs;
+            return battle.Heroes.Tracker.AnyPending()
+                ? AppConstants.DelayMs
+                : AppConstants.Delay3Ms;
         }
         monitor.LastTickMs = battleElapsedMs;
 
@@ -528,7 +525,9 @@ internal sealed partial class HomeVillageWorkflow(BattleOptionsHandler battleOpt
             ctx.Logger.Debug(
                 $"baseline {FormatMonitorStatus(monitor.WaitMs, 0, monitor.Gold, monitor.Elixir, monitor.Dark, monitor.DamageText)} reason='{monitor.WaitReason}' darkPresent={monitor.DarkPresent} lootValid={lootValid}"
             );
-            return battle.Heroes.Tracker.AnyPending() ? BattleEndHeroPollMs : BattleEndPollMs;
+            return battle.Heroes.Tracker.AnyPending()
+                ? AppConstants.DelayMs
+                : AppConstants.Delay3Ms;
         }
 
         if (!lootValid)
@@ -537,13 +536,13 @@ internal sealed partial class HomeVillageWorkflow(BattleOptionsHandler battleOpt
             {
                 monitor.InvalidSinceMs = battleElapsedMs;
                 ctx.Logger.Debug(
-                    $"Loot OCR turned invalid goldValid={gold.Valid} elixirValid={elixir.Valid} darkPresent={monitor.DarkPresent} darkValid={dark.Valid}; timeout={InvalidLootOcrTimeoutMs / 1000}s"
+                    $"Loot OCR turned invalid goldValid={gold.Valid} elixirValid={elixir.Valid} darkPresent={monitor.DarkPresent} darkValid={dark.Valid}; timeout={AppConstants.Timeout5Ms / 1000}s"
                 );
             }
-            else if (battleElapsedMs - monitor.InvalidSinceMs.Value >= InvalidLootOcrTimeoutMs)
+            else if (battleElapsedMs - monitor.InvalidSinceMs.Value >= AppConstants.Timeout5Ms)
             {
                 ctx.Logger.Warn(
-                    $"Resource OCR remained unreadable for {InvalidLootOcrTimeoutMs / 1000}s; ending battle"
+                    $"Resource OCR remained unreadable for {AppConstants.Timeout5Ms / 1000}s; ending battle"
                 );
                 battle.EarlyEndRequested = true;
                 ctx.SurrenderRequested = true;
@@ -596,7 +595,7 @@ internal sealed partial class HomeVillageWorkflow(BattleOptionsHandler battleOpt
             monitor.WaitStartMs = battleElapsedMs;
             monitor.LastStatusLogMs = battleElapsedMs;
         }
-        else if (battleElapsedMs - monitor.LastStatusLogMs >= BattleStatusHeartbeatMs)
+        else if (battleElapsedMs - monitor.LastStatusLogMs >= AppConstants.TimeoutMs)
         {
             ctx.Logger.Debug(
                 $"progress {FormatMonitorStatus(monitor.WaitMs, battleElapsedMs - monitor.WaitStartMs, monitor.Gold, monitor.Elixir, monitor.Dark, monitor.DamageText)}"
@@ -613,7 +612,7 @@ internal sealed partial class HomeVillageWorkflow(BattleOptionsHandler battleOpt
             return RequestEarlyEnd(ctx, battle, $"Ending battle ({monitor.WaitReason})");
         }
 
-        return battle.Heroes.Tracker.AnyPending() ? BattleEndHeroPollMs : BattleEndPollMs;
+        return battle.Heroes.Tracker.AnyPending() ? AppConstants.DelayMs : AppConstants.Delay3Ms;
     }
 
     private static int RequestEarlyEnd(
@@ -663,7 +662,7 @@ internal sealed partial class HomeVillageWorkflow(BattleOptionsHandler battleOpt
             ctx.Logger.Info("Surrendering battle");
         }
 
-        return WorkflowEngine.PollMs;
+        return AppConstants.DelayMs;
     }
 
     private static (long WaitMs, string Reason) SelectMonitorWaitWindow(
@@ -682,7 +681,7 @@ internal sealed partial class HomeVillageWorkflow(BattleOptionsHandler battleOpt
             return (ctx.Config.StopAtkNoLootTime * 1000L, "No loot change");
         }
 
-        return (Math.Max(0L, BattleTimeoutMs - battleElapsedMs), string.Empty);
+        return (Math.Max(0L, AppConstants.Timeout6Ms - battleElapsedMs), string.Empty);
     }
 
     private static bool IsBattleAborted(

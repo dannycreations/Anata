@@ -1,6 +1,5 @@
 using System.Diagnostics;
 using System.Drawing;
-using Anata.Android;
 using Anata.Catalog;
 using Anata.Core;
 using Anata.Csv;
@@ -9,12 +8,7 @@ namespace Anata.Workflow;
 
 internal sealed partial class HomeVillageWorkflow
 {
-    private const int HeroSelectSettleMs = 300;
-    private const int SpecialSlotSelectSettleMs = 100;
-    private const int SlotSelectSettleMs = 100;
-    private const int RemainSlotSleepMs = 250;
     private const int LiveQuantityCheckIntervalTaps = 10;
-    private const int MissingLiveSlotTimeoutMs = 3_000;
     private const string FallbackRemainVectorLabel = "FALLBACK";
 
     private enum LiveSyncOutcome
@@ -125,7 +119,7 @@ internal sealed partial class HomeVillageWorkflow
         public Stopwatch Timer { get; } = Stopwatch.StartNew();
         public long PausedBaselineMs { get; } = pausedBaselineMs;
         public long CachedDamage { get; set; }
-        public long LastExpensiveCheckMs { get; set; } = -BattleOptionsHandler.CheckThrottleMs;
+        public long LastExpensiveCheckMs { get; set; } = -AppConstants.Delay3Ms;
     }
 
     private async Task<int> ExecuteScriptStepsAsync(
@@ -450,8 +444,7 @@ internal sealed partial class HomeVillageWorkflow
             return 0;
         }
 
-        var expensiveDue =
-            elapsedMs - wait.LastExpensiveCheckMs >= BattleOptionsHandler.CheckThrottleMs;
+        var expensiveDue = elapsedMs - wait.LastExpensiveCheckMs >= AppConstants.Delay3Ms;
         if (expensiveDue)
         {
             wait.LastExpensiveCheckMs = elapsedMs;
@@ -664,7 +657,7 @@ internal sealed partial class HomeVillageWorkflow
             return 0;
         }
 
-        return (int)Math.Min(WorkflowEngine.PollMs, remainingMs);
+        return (int)Math.Min(AppConstants.DelayMs, remainingMs);
     }
 
     private async Task<bool> ExecuteDropStepAsync(
@@ -790,7 +783,7 @@ internal sealed partial class HomeVillageWorkflow
             battle.Heroes.SuppressWardenCheck =
                 isSpecialDrop
                 && heroIndex == CsvHeroDeployment.WardenIndex
-                && (!action.SleepAfter.Parsed || action.SleepAfter.Min < WardenSuppressThresholdMs);
+                && (!action.SleepAfter.Parsed || action.SleepAfter.Min < AppConstants.Delay3Ms);
         }
 
         if (IsBattleAborted(ctx, battle, cancellationToken))
@@ -807,7 +800,7 @@ internal sealed partial class HomeVillageWorkflow
             : DropGeometry.NextRandomDelayMs(Random.Shared);
 
         var suppressWarden =
-            sleepAfter <= WardenSuppressThresholdMs && battle.Heroes.SuppressWardenCheck;
+            sleepAfter <= AppConstants.Delay3Ms && battle.Heroes.SuppressWardenCheck;
 
         if (sleepAfter > 0)
         {
@@ -985,7 +978,7 @@ internal sealed partial class HomeVillageWorkflow
                             ctx,
                             battle,
                             suppressWarden: false,
-                            minIntervalMs: isSpecialDrop ? 0 : HeroMidDropCheckThrottleMs,
+                            minIntervalMs: isSpecialDrop ? 0 : AppConstants.DelayMs,
                             providedFrame: null,
                             cancellationToken
                         )
@@ -1142,7 +1135,7 @@ internal sealed partial class HomeVillageWorkflow
     )
     {
         var attackBar = battle.AttackBar;
-        var settleMs = heroIndex >= 0 ? HeroSelectSettleMs : SpecialSlotSelectSettleMs;
+        var settleMs = heroIndex >= 0 ? AppConstants.Delay2Ms : AppConstants.DelayMs;
         long? popupStartedAt = null;
         while (true)
         {
@@ -1179,9 +1172,7 @@ internal sealed partial class HomeVillageWorkflow
             }
 
             var postTapTimer = Stopwatch.StartNew();
-            await Vision
-                .DelayAsync(AndroidConstants.DefaultTapDelayMs, cancellationToken)
-                .ConfigureAwait(false);
+            await Vision.DelayAsync(AppConstants.DelayMs, cancellationToken).ConfigureAwait(false);
             var postFrame = await ctx.Vision.CaptureAsync(cancellationToken).ConfigureAwait(false);
             var postOptions = await _battleOptions
                 .HandleCurrentFrameAsync(ctx, postFrame, forceCheck: true, cancellationToken)
@@ -1294,7 +1285,7 @@ internal sealed partial class HomeVillageWorkflow
                     battle,
                     troopKey,
                     preferredSlotCenter,
-                    SlotSelectSettleMs,
+                    AppConstants.DelayMs,
                     forcePreCheck,
                     checkHeroesOnPopup,
                     popupStartedAt,
@@ -1373,7 +1364,7 @@ internal sealed partial class HomeVillageWorkflow
             }
 
             await Vision
-                .DelayAsync((int)Math.Min(WorkflowEngine.PollMs, remainingMs), cancellationToken)
+                .DelayAsync((int)Math.Min(AppConstants.DelayMs, remainingMs), cancellationToken)
                 .ConfigureAwait(false);
 
             if (IsBattleAborted(ctx, battle, cancellationToken))
@@ -1568,7 +1559,7 @@ internal sealed partial class HomeVillageWorkflow
                                 ctx,
                                 battle,
                                 suppressWarden: false,
-                                minIntervalMs: HeroMidDropCheckThrottleMs,
+                                minIntervalMs: AppConstants.DelayMs,
                                 providedFrame: null,
                                 cancellationToken
                             )
@@ -1681,7 +1672,7 @@ internal sealed partial class HomeVillageWorkflow
         return await SleepGuardedAsync(
                 ctx,
                 battle,
-                sleepAfter + RemainSlotSleepMs,
+                sleepAfter + AppConstants.DelayMs,
                 suppressWarden: false,
                 cancellationToken
             )
@@ -1862,7 +1853,7 @@ internal sealed partial class HomeVillageWorkflow
         if (!canRetry)
         {
             logger.Warn(
-                $"Gave up dropping {troopKey} after {PopupRetryTimeoutMs / 1000}s of Battle Options interruptions"
+                $"Gave up dropping {troopKey} after {AppConstants.Timeout3Ms / 1000}s of Battle Options interruptions"
             );
             return (false, updatedPopupStartedAt);
         }
@@ -1870,7 +1861,7 @@ internal sealed partial class HomeVillageWorkflow
         var elapsedMs = (int)
             Stopwatch.GetElapsedTime(updatedPopupStartedAt!.Value).TotalMilliseconds;
         logger.Debug(
-            $"troop={troopKey} interrupted='{detail}' elapsedMs={elapsedMs} limitMs={PopupRetryTimeoutMs}"
+            $"troop={troopKey} interrupted='{detail}' elapsedMs={elapsedMs} limitMs={AppConstants.Timeout3Ms}"
         );
         return (true, updatedPopupStartedAt);
     }
@@ -1883,7 +1874,7 @@ internal sealed partial class HomeVillageWorkflow
     )
     {
         if (
-            tapDelayMs > HeroMidDropCheckThrottleMs
+            tapDelayMs > AppConstants.DelayMs
             && (ctx.Config.BattleOptionsMonitoring || battle.Heroes.Tracker.AnyPending())
         )
         {
@@ -2047,13 +2038,13 @@ internal sealed partial class HomeVillageWorkflow
                     {
                         missingSlotSince = Stopwatch.GetTimestamp();
                         ctx.Logger.Debug(
-                            $"liveSync troop={troopKey} slotMissing=started limitMs={MissingLiveSlotTimeoutMs} ocr={ocrDetail}"
+                            $"liveSync troop={troopKey} slotMissing=started limitMs={AppConstants.TimeoutMs} ocr={ocrDetail}"
                         );
                     }
                     else
                     {
                         var elapsedMs = (int)Stopwatch.GetElapsedTime(since).TotalMilliseconds;
-                        if (elapsedMs >= MissingLiveSlotTimeoutMs)
+                        if (elapsedMs >= AppConstants.TimeoutMs)
                         {
                             attackBar.Slots[syncIndex] = currentSlot with { Quantity = 0 };
                             ctx.Logger.Debug(
@@ -2067,7 +2058,7 @@ internal sealed partial class HomeVillageWorkflow
                         }
 
                         ctx.Logger.Debug(
-                            $"liveSync troop={troopKey} slotMissingElapsedMs={elapsedMs}/{MissingLiveSlotTimeoutMs} ocr={ocrDetail}"
+                            $"liveSync troop={troopKey} slotMissingElapsedMs={elapsedMs}/{AppConstants.TimeoutMs} ocr={ocrDetail}"
                         );
                     }
                 }

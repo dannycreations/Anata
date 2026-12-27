@@ -1,6 +1,5 @@
 using System.Diagnostics;
 using System.Drawing;
-using Anata.Android;
 using Anata.Catalog;
 using Anata.Core;
 using Anata.Csv;
@@ -9,11 +8,6 @@ namespace Anata.Workflow;
 
 internal sealed partial class HomeVillageWorkflow
 {
-    private const int WardenSuppressThresholdMs = 1000;
-    private const int HeroMidDropCheckThrottleMs = 250;
-    private const int HeroAbilityPostTapDelayMs = 300;
-    private const int PopupRetryTimeoutMs = 30_000;
-
     private sealed class HeroAbilityState
     {
         public CsvHeroDeployment Tracker { get; } = new();
@@ -36,14 +30,14 @@ internal sealed partial class HomeVillageWorkflow
         }
 
         return (
-            Stopwatch.GetElapsedTime(startedAt).TotalMilliseconds < PopupRetryTimeoutMs,
+            Stopwatch.GetElapsedTime(startedAt).TotalMilliseconds < AppConstants.Timeout3Ms,
             startedAt
         );
     }
 
     private static bool HasPopupRetryTimedOut(long? popupStartedAt) =>
         popupStartedAt is { } startedAt
-        && Stopwatch.GetElapsedTime(startedAt).TotalMilliseconds >= PopupRetryTimeoutMs;
+        && Stopwatch.GetElapsedTime(startedAt).TotalMilliseconds >= AppConstants.Timeout3Ms;
 
     private async Task<bool> CheckDueHeroesAsync(
         WorkflowContext ctx,
@@ -291,7 +285,7 @@ internal sealed partial class HomeVillageWorkflow
             var popupElapsedMs = (int)
                 Stopwatch.GetElapsedTime(popupStartedAt!.Value).TotalMilliseconds;
             ctx.Logger.Debug(
-                $"hero={troopKey} scripted ability blocked outcome={tapOutcome} elapsedMs={popupElapsedMs} limitMs={PopupRetryTimeoutMs}; retrying"
+                $"hero={troopKey} scripted ability blocked outcome={tapOutcome} elapsedMs={popupElapsedMs} limitMs={AppConstants.Timeout3Ms}; retrying"
             );
         }
 
@@ -303,7 +297,7 @@ internal sealed partial class HomeVillageWorkflow
         if (!abilityActivated && HasPopupRetryTimedOut(popupStartedAt))
         {
             ctx.Logger.Warn(
-                $"Gave up triggering {troopKey} scripted ability after {PopupRetryTimeoutMs / 1000}s of Battle Options interruptions"
+                $"Gave up triggering {troopKey} scripted ability after {AppConstants.Timeout3Ms / 1000}s of Battle Options interruptions"
             );
         }
 
@@ -328,16 +322,11 @@ internal sealed partial class HomeVillageWorkflow
     )
     {
         await ctx
-            .Device.TapAsync(
-                slotCenter.X,
-                slotCenter.Y,
-                AndroidConstants.DefaultTapDelayMs,
-                cancellationToken
-            )
+            .Device.TapAsync(slotCenter.X, slotCenter.Y, AppConstants.DelayMs, cancellationToken)
             .ConfigureAwait(false);
         battle.AttackBar.ClearSelection();
         var postTapTimer = Stopwatch.StartNew();
-        await Vision.DelayAsync(HeroAbilityPostTapDelayMs, cancellationToken).ConfigureAwait(false);
+        await Vision.DelayAsync(AppConstants.Delay2Ms, cancellationToken).ConfigureAwait(false);
 
         if (!ctx.Config.BattleOptionsMonitoring)
         {
@@ -503,7 +492,7 @@ internal sealed partial class HomeVillageWorkflow
                 if (logPauseOnExhaustion)
                 {
                     ctx.Logger.Warn(
-                        $"Paused hero health checks after {PopupRetryTimeoutMs / 1000}s of Battle Options interruptions"
+                        $"Paused hero health checks after {AppConstants.Timeout3Ms / 1000}s of Battle Options interruptions"
                     );
                 }
                 return (null, false, popupStartedAt);

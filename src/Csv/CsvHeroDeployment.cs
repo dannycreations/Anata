@@ -1,4 +1,5 @@
 using System.Diagnostics;
+using Anata.Core;
 
 namespace Anata.Csv;
 
@@ -15,8 +16,6 @@ internal sealed class CsvHeroDeployment
     internal const int ChampionIndex = 4;
 
     internal const int DukeIndex = 5;
-
-    private const int HeroAbilityCheckDelayMs = 4000;
 
     private enum HeroState : byte
     {
@@ -110,7 +109,7 @@ internal sealed class CsvHeroDeployment
     public bool NeedsCheck(int heroIndex) =>
         _states[heroIndex] == HeroState.PendingCheck
         && Stopwatch.GetElapsedTime(_dropTimestamps[heroIndex]).TotalMilliseconds
-            > HeroAbilityCheckDelayMs;
+            > AppConstants.Delay3Ms;
 
     public void ClearCheck(int heroIndex) => _states[heroIndex] = HeroState.Checked;
 

@@ -1,4 +1,5 @@
 using Anata.Catalog;
+using Anata.Core;
 using Anata.Workflow;
 using Xunit;
 
@@ -22,7 +23,7 @@ public sealed class WorkflowNetworkTests
         Assert.NotNull(matched);
         Assert.Equal("NetworkConnection", matched.Name);
         Assert.Equal(WorkflowPriority.Network, matched.Priority);
-        Assert.Equal(WorkflowEngine.PollMs, delayMs);
+        Assert.Equal(AppConstants.DelayMs, delayMs);
         Assert.Empty(harness.Taps);
         Assert.Contains(harness.Logs, line => line.Contains("Network connection lost"));
     }

@@ -6,10 +6,6 @@ namespace Anata.Workflow;
 
 internal sealed class ChestHandler
 {
-    private const int ChestTimeoutMs = 30_000;
-    private const int ChestTapDelayMs = 500;
-    private const int ChestWaitDelayMs = 1000;
-
     private enum ChestKind
     {
         SnackPack,
@@ -115,7 +111,7 @@ internal sealed class ChestHandler
                     {
                         Reset();
                     }
-                    else if (_openTimer?.ElapsedMilliseconds >= ChestTimeoutMs)
+                    else if (_openTimer?.ElapsedMilliseconds >= AppConstants.Timeout3Ms)
                     {
                         return await RestartOnTimeoutAsync(ctx, displayName, ct)
                             .ConfigureAwait(false);
@@ -132,7 +128,7 @@ internal sealed class ChestHandler
 
                     _taps++;
                     ctx.Logger.Debug($"chest='{displayName}' tap={_taps}");
-                    return ChestTapDelayMs;
+                    return AppConstants.Delay3Ms;
                 }
             )
         );
@@ -141,9 +137,9 @@ internal sealed class ChestHandler
         WorkflowContext ctx,
         CancellationToken cancellationToken
     ) =>
-        _openTimer?.ElapsedMilliseconds >= ChestTimeoutMs
+        _openTimer?.ElapsedMilliseconds >= AppConstants.Timeout3Ms
             ? RestartOnTimeoutAsync(ctx, _activeName ?? "chest", cancellationToken)
-            : Task.FromResult(ChestWaitDelayMs);
+            : Task.FromResult(AppConstants.Delay3Ms);
 
     private async Task<int> RestartOnTimeoutAsync(
         WorkflowContext ctx,
@@ -154,7 +150,7 @@ internal sealed class ChestHandler
         var taps = _taps;
         Reset();
         await ctx.RestartGameAsync(
-                $"Timed out opening {name} limit={ChestTimeoutMs / 1000}s taps={taps}",
+                $"Timed out opening {name} limit={AppConstants.Timeout3Ms / 1000}s taps={taps}",
                 cancellationToken
             )
             .ConfigureAwait(false);

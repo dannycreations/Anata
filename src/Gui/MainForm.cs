@@ -1,4 +1,5 @@
 using System.ComponentModel;
+using Anata.Core;
 using Anata.Gui.Config;
 using Anata.Gui.Debug;
 using Anata.Gui.Log;
@@ -63,7 +64,7 @@ internal sealed class MainForm : Form
         {
             try
             {
-                if (formReady.Wait(TimeSpan.FromSeconds(2), CancellationToken.None))
+                if (formReady.Wait(AppConstants.TimeoutMs, CancellationToken.None))
                 {
                     var target = Volatile.Read(ref form);
                     if (target is { IsDisposed: false, IsHandleCreated: true })
@@ -111,7 +112,7 @@ internal sealed class MainForm : Form
         };
         Controls.Add(_view);
 
-        _timer = new System.Windows.Forms.Timer(_components) { Interval = 1000 };
+        _timer = new System.Windows.Forms.Timer(_components) { Interval = AppConstants.Delay3Ms };
 
         // Wire component events.
         _profileView.SelectionChanged += (_, _) => OnProfileSelected();

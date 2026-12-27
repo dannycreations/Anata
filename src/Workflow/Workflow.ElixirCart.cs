@@ -5,7 +5,6 @@ namespace Anata.Workflow;
 
 internal sealed class ElixirCartHandler
 {
-    private const int OpenDelayMs = 1000;
     private const int CycleInterval = 5;
 
     private int _completedCycles;
@@ -111,10 +110,15 @@ internal sealed class ElixirCartHandler
         }
 
         ctx.Logger.Debug(
-            $"Matched '{cartMatch.Key}' center=({cartMatch.Center.X},{cartMatch.Center.Y}) score={cartMatch.Score:0.00} delayMs={OpenDelayMs}"
+            $"Matched '{cartMatch.Key}' center=({cartMatch.Center.X},{cartMatch.Center.Y}) score={cartMatch.Score:0.00} delayMs={AppConstants.Delay3Ms}"
         );
         await ctx
-            .Device.TapAsync(cartMatch.Center.X, cartMatch.Center.Y, OpenDelayMs, cancellationToken)
+            .Device.TapAsync(
+                cartMatch.Center.X,
+                cartMatch.Center.Y,
+                AppConstants.Delay3Ms,
+                cancellationToken
+            )
             .ConfigureAwait(false);
         return true;
     }
@@ -127,7 +131,7 @@ internal sealed class ElixirCartHandler
         ctx.Logger.Info("Claimed Elixir Cart");
         _closeAfterClaim = true;
 
-        return WorkflowEngine.PollMs;
+        return AppConstants.DelayMs;
     }
 
     private async Task<int> CloseWindowAsync(
@@ -154,10 +158,10 @@ internal sealed class ElixirCartHandler
         )
         {
             ctx.Logger.Warn("Failed to close Elixir Cart window");
-            return WorkflowEngine.PollMs;
+            return AppConstants.DelayMs;
         }
 
         ctx.Logger.Info("Closed Elixir Cart window");
-        return WorkflowEngine.PollMs;
+        return AppConstants.DelayMs;
     }
 }

@@ -1,6 +1,7 @@
 using System.Buffers.Binary;
 using System.Diagnostics;
 using System.Diagnostics.CodeAnalysis;
+using System.Globalization;
 using Anata.Core;
 
 namespace Anata.Android;
@@ -17,14 +18,6 @@ internal sealed partial class AdbDevice : IDisposable
     private const int MaxScreencapDimension = 4096;
 
     private const long MaxScreencapFrameBytes = 64L * 1024 * 1024;
-
-    private const int CaptureRetryDelayMs = 1000;
-
-    private static readonly TimeSpan CaptureTimeout = TimeSpan.FromSeconds(30);
-
-    private static readonly TimeSpan CaptureRecoveryTimeout = TimeSpan.FromSeconds(60);
-
-    private static readonly TimeSpan CommandTimeout = TimeSpan.FromSeconds(30);
 
     private static readonly byte[] ScreencapTrigger = [10];
 
@@ -77,7 +70,8 @@ internal sealed partial class AdbDevice : IDisposable
     public async Task StartServerAsync(CancellationToken cancellationToken = default)
     {
         _logger?.Debug($"Starting adb server exe='{_adbPath}'");
-        var result = await RunRawAsync(["start-server"], cancellationToken).ConfigureAwait(false);
+        var result = await RunRawAsync(["start-server"], cancellationToken, AppConstants.Timeout3Ms)
+            .ConfigureAwait(false);
         if (result.ExitCode != 0)
         {
             _logger?.Warn(
@@ -86,10 +80,13 @@ internal sealed partial class AdbDevice : IDisposable
         }
     }
 
-    public async Task ConnectAsync(CancellationToken cancellationToken = default)
+    public Task ConnectAsync(CancellationToken cancellationToken = default) =>
+        ConnectAsync(AppConstants.TimeoutMs, cancellationToken);
+
+    public async Task ConnectAsync(int timeoutMs, CancellationToken cancellationToken = default)
     {
         _logger?.Debug($"Connecting adb device serial={_serial}");
-        var result = await RunRawAsync(["connect", _serial], cancellationToken)
+        var result = await RunRawAsync(["connect", _serial], cancellationToken, timeoutMs)
             .ConfigureAwait(false);
         var stdout = result.Stdout.Trim();
         var stderr = result.Stderr.Trim();
@@ -105,20 +102,31 @@ internal sealed partial class AdbDevice : IDisposable
         }
     }
 
-    public async Task<bool> IsConnectedAsync(CancellationToken cancellationToken = default)
+    public Task<bool> IsConnectedAsync(CancellationToken cancellationToken = default) =>
+        IsConnectedAsync(AppConstants.TimeoutMs, cancellationToken);
+
+    public async Task<bool> IsConnectedAsync(
+        int timeoutMs,
+        CancellationToken cancellationToken = default
+    )
     {
         var result = await RunAsync(
                 DeviceArguments("get-state"),
                 throwOnNonZeroExit: false,
-                cancellationToken
+                cancellationToken,
+                timeoutMs
             )
             .ConfigureAwait(false);
 
         return result.Trim().Equals("device", StringComparison.OrdinalIgnoreCase);
     }
 
+    public Task<string> ShellAsync(string command, CancellationToken cancellationToken = default) =>
+        ShellAsync(command, AppConstants.TimeoutMs, cancellationToken);
+
     public async Task<string> ShellAsync(
         string command,
+        int timeoutMs,
         CancellationToken cancellationToken = default
     )
     {
@@ -127,7 +135,8 @@ internal sealed partial class AdbDevice : IDisposable
         var result = await RunAsync(
                 DeviceArguments("shell", command),
                 throwOnNonZeroExit: false,
-                cancellationToken
+                cancellationToken,
+                timeoutMs
             )
             .ConfigureAwait(false);
 
@@ -136,17 +145,20 @@ internal sealed partial class AdbDevice : IDisposable
 
     public Task StopGameAsync(CancellationToken cancellationToken = default)
     {
-        _logger?.Debug($"Force-stopping pkg={AndroidConstants.GamePackage} serial={_serial}");
-        return ShellAsync($"am force-stop {AndroidConstants.GamePackage}", cancellationToken);
+        _logger?.Debug($"Force-stopping pkg={AppConstants.GamePackage} serial={_serial}");
+        return ShellAsync($"am force-stop {AppConstants.GamePackage}", cancellationToken);
     }
 
     public async Task<bool> LaunchGameAsync(CancellationToken cancellationToken = default)
     {
+        // Do not pass -W: waiting for the first frame blocks past the ADB timeout during cold boot,
+        // and callers already poll pidof or wait for a recognized game screen.
         var arguments = DeviceArguments(
             "shell",
-            $"am start -W -n {AndroidConstants.GamePackage}/{AndroidConstants.GameActivity}"
+            $"am start -n {AppConstants.GamePackage}/{AppConstants.GameActivity}"
         );
-        var result = await RunRawAsync(arguments, cancellationToken).ConfigureAwait(false);
+        var result = await RunRawAsync(arguments, cancellationToken, AppConstants.Timeout3Ms)
+            .ConfigureAwait(false);
         if (result.ExitCode != 0)
         {
             ThrowIfOffline(arguments, result.ExitCode, result.Stderr);
@@ -156,7 +168,7 @@ internal sealed partial class AdbDevice : IDisposable
                 detail = result.Stdout.Trim();
             }
             _logger?.Warn(
-                $"Game launch command failed pkg={AndroidConstants.GamePackage} serial={_serial} exit={result.ExitCode} output='{detail}'"
+                $"Game launch command failed pkg={AppConstants.GamePackage} serial={_serial} exit={result.ExitCode} output='{detail}'"
             );
             return false;
         }
@@ -164,20 +176,30 @@ internal sealed partial class AdbDevice : IDisposable
         if (HasLaunchError(result.Stdout) || HasLaunchError(result.Stderr))
         {
             _logger?.Warn(
-                $"Game launch reported error pkg={AndroidConstants.GamePackage} serial={_serial} stdout='{result.Stdout.Trim()}' stderr='{result.Stderr.Trim()}'"
+                $"Game launch reported error pkg={AppConstants.GamePackage} serial={_serial} stdout='{result.Stdout.Trim()}' stderr='{result.Stderr.Trim()}'"
             );
             return false;
         }
 
         _logger?.Debug(
-            $"Game launch succeeded pkg={AndroidConstants.GamePackage} serial={_serial} stdout='{result.Stdout.Trim()}'"
+            $"Game launch succeeded pkg={AppConstants.GamePackage} serial={_serial} stdout='{result.Stdout.Trim()}'"
         );
         return true;
     }
 
-    public async Task<bool> IsGameRunningAsync(CancellationToken cancellationToken = default)
+    public Task<bool> IsGameRunningAsync(CancellationToken cancellationToken = default) =>
+        IsGameRunningAsync(AppConstants.TimeoutMs, cancellationToken);
+
+    public async Task<bool> IsGameRunningAsync(
+        int timeoutMs,
+        CancellationToken cancellationToken = default
+    )
     {
-        var output = await ShellAsync($"pidof {AndroidConstants.GamePackage}", cancellationToken)
+        var output = await ShellAsync(
+                $"pidof {AppConstants.GamePackage}",
+                timeoutMs,
+                cancellationToken
+            )
             .ConfigureAwait(false);
         return !string.IsNullOrWhiteSpace(output)
             && !output.Contains("not found", StringComparison.OrdinalIgnoreCase)
@@ -192,19 +214,19 @@ internal sealed partial class AdbDevice : IDisposable
                 var recoveryTimer = Stopwatch.StartNew();
                 while (true)
                 {
-                    var remaining = CaptureRecoveryTimeout - recoveryTimer.Elapsed;
-                    if (remaining <= TimeSpan.Zero)
+                    var remainingMs = AppConstants.Timeout4Ms - recoveryTimer.ElapsedMilliseconds;
+                    if (remainingMs <= 0)
                     {
                         throw new DeviceOfflineException(
-                            $"Persistent screencap recovery timed out serial={_serial} limit={CaptureRecoveryTimeout.TotalSeconds:0}s."
+                            $"Persistent screencap recovery timed out serial={_serial} limit={AppConstants.Timeout4Ms / 1000}s."
                         );
                     }
 
-                    var attemptTimeout = remaining < CaptureTimeout ? remaining : CaptureTimeout;
+                    var attemptTimeoutMs = (int)Math.Min(remainingMs, AppConstants.TimeoutMs);
                     using var timeoutCts = CancellationTokenSource.CreateLinkedTokenSource(
                         linkedToken
                     );
-                    timeoutCts.CancelAfter(attemptTimeout);
+                    timeoutCts.CancelAfter(attemptTimeoutMs);
                     try
                     {
                         return await CaptureStreamingFrameAsync(timeoutCts.Token)
@@ -222,24 +244,35 @@ internal sealed partial class AdbDevice : IDisposable
                         linkedToken.ThrowIfCancellationRequested();
 
                         var timedOut = timeoutCts.IsCancellationRequested;
-                        if (recoveryTimer.Elapsed >= CaptureRecoveryTimeout)
+                        if (recoveryTimer.ElapsedMilliseconds >= AppConstants.Timeout4Ms)
                         {
                             throw new DeviceOfflineException(
                                 timedOut
-                                    ? $"Persistent screencap timed out serial={_serial} elapsed={recoveryTimer.Elapsed.TotalSeconds:0.0}s limit={CaptureRecoveryTimeout.TotalSeconds:0}s binarySafe={wasRawMode}."
-                                    : $"Persistent screencap failed serial={_serial} elapsed={recoveryTimer.Elapsed.TotalSeconds:0.0}s limit={CaptureRecoveryTimeout.TotalSeconds:0}s binarySafe={wasRawMode} err='{ex.GetType().Name}: {ex.Message}'."
+                                    ? $"Persistent screencap timed out serial={_serial} elapsed={recoveryTimer.Elapsed.TotalSeconds:0.0}s limit={AppConstants.Timeout4Ms / 1000}s binarySafe={wasRawMode}."
+                                    : $"Persistent screencap failed serial={_serial} elapsed={recoveryTimer.Elapsed.TotalSeconds:0.0}s limit={AppConstants.Timeout4Ms / 1000}s binarySafe={wasRawMode} err='{ex.GetType().Name}: {ex.Message}'."
                             );
                         }
 
                         _logger?.Warn(
                             timedOut
-                                ? $"Screencap stream timed out serial={_serial} attemptLimit={attemptTimeout.TotalSeconds:0.0}s elapsed={recoveryTimer.Elapsed.TotalSeconds:0.0}s/{CaptureRecoveryTimeout.TotalSeconds:0}s binarySafe={wasRawMode}; restarting stream, waiting {CaptureRetryDelayMs}ms, and reconnecting"
-                                : $"Screencap stream failed serial={_serial} elapsed={recoveryTimer.Elapsed.TotalSeconds:0.0}s/{CaptureRecoveryTimeout.TotalSeconds:0}s binarySafe={wasRawMode} err='{ex.GetType().Name}: {ex.Message}'; restarting stream, waiting {CaptureRetryDelayMs}ms, and reconnecting"
+                                ? $"Screencap stream timed out serial={_serial} attemptLimit={attemptTimeoutMs / 1000.0:0.0}s elapsed={recoveryTimer.Elapsed.TotalSeconds:0.0}s/{AppConstants.Timeout4Ms / 1000}s binarySafe={wasRawMode}; restarting stream, waiting {AppConstants.Delay3Ms}ms, and reconnecting"
+                                : $"Screencap stream failed serial={_serial} elapsed={recoveryTimer.Elapsed.TotalSeconds:0.0}s/{AppConstants.Timeout4Ms / 1000}s binarySafe={wasRawMode} err='{ex.GetType().Name}: {ex.Message}'; restarting stream, waiting {AppConstants.Delay3Ms}ms, and reconnecting"
                         );
                         await Vision
-                            .DelayAsync(CaptureRetryDelayMs, linkedToken)
+                            .DelayAsync(AppConstants.Delay3Ms, linkedToken)
                             .ConfigureAwait(false);
-                        await ConnectAsync(linkedToken).ConfigureAwait(false);
+                        var connectRemainingMs =
+                            AppConstants.Timeout4Ms - recoveryTimer.ElapsedMilliseconds;
+                        if (connectRemainingMs <= 0)
+                        {
+                            continue;
+                        }
+
+                        await ConnectAsync(
+                                (int)Math.Min(connectRemainingMs, AppConstants.TimeoutMs),
+                                linkedToken
+                            )
+                            .ConfigureAwait(false);
                     }
                 }
             },
@@ -640,7 +673,7 @@ internal sealed partial class AdbDevice : IDisposable
 
     private static bool HasLaunchError(string output) =>
         output.Contains("Error:", StringComparison.OrdinalIgnoreCase)
-        && output.Contains(AndroidConstants.GamePackage, StringComparison.OrdinalIgnoreCase);
+        && output.Contains(AppConstants.GamePackage, StringComparison.OrdinalIgnoreCase);
 
     private void ThrowIfOffline(string[] arguments, int exitCode, string stderr)
     {
@@ -657,10 +690,12 @@ internal sealed partial class AdbDevice : IDisposable
     private async Task<string> RunAsync(
         string[] arguments,
         bool throwOnNonZeroExit,
-        CancellationToken cancellationToken
+        CancellationToken cancellationToken,
+        int timeoutMs = AppConstants.TimeoutMs
     )
     {
-        var result = await RunRawAsync(arguments, cancellationToken).ConfigureAwait(false);
+        var result = await RunRawAsync(arguments, cancellationToken, timeoutMs)
+            .ConfigureAwait(false);
         if (result.ExitCode != 0)
         {
             if (!throwOnNonZeroExit)
@@ -679,11 +714,12 @@ internal sealed partial class AdbDevice : IDisposable
 
     private async Task<(string Stdout, string Stderr, int ExitCode)> RunRawAsync(
         string[] arguments,
-        CancellationToken cancellationToken
+        CancellationToken cancellationToken,
+        int timeoutMs = AppConstants.TimeoutMs
     )
     {
         using var timeoutCts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
-        timeoutCts.CancelAfter(CommandTimeout);
+        timeoutCts.CancelAfter(timeoutMs);
         try
         {
             return await ProcessRunner
@@ -693,7 +729,10 @@ internal sealed partial class AdbDevice : IDisposable
         catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
         {
             throw new DeviceOfflineException(
-                $"adb command '{string.Join(' ', arguments)}' timed out after {CommandTimeout.TotalSeconds:0}s serial={_serial}."
+                string.Create(
+                    CultureInfo.InvariantCulture,
+                    $"adb command '{string.Join(' ', arguments)}' timed out after {timeoutMs / 1000.0:0.###}s serial={_serial}."
+                )
             );
         }
         catch (Exception ex)

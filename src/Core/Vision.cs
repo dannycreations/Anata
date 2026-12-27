@@ -61,13 +61,13 @@ public sealed record ClickSpec
     public Rectangle? Rectangle { get; }
     public int DelayMs { get; }
 
-    public ClickSpec(Point point, int delayMs = 1000)
+    public ClickSpec(Point point, int delayMs = AppConstants.Delay3Ms)
     {
         Point = point;
         DelayMs = delayMs;
     }
 
-    public ClickSpec(Rectangle rectangle, int delayMs = 1000)
+    public ClickSpec(Rectangle rectangle, int delayMs = AppConstants.Delay3Ms)
     {
         Rectangle = rectangle;
         DelayMs = delayMs;
@@ -85,12 +85,6 @@ internal sealed class Vision : IDisposable
     private const double TemplateThreshold = 0.8;
 
     private const double SuppressionOverlap = 0.3;
-
-    private const int MatchPollMs = 250;
-
-    private const int AllocationRetryTimeoutMs = 5_000;
-
-    private const int AllocationRetryDelayMs = 250;
 
     private readonly AppState? _pauseState;
     private readonly Logger? _logger;
@@ -238,7 +232,7 @@ internal sealed class Vision : IDisposable
 
     public async Task<bool> WaitAndClickAsync(
         VisionSpec spec,
-        int timeoutMs = 5000,
+        int timeoutMs = AppConstants.TimeoutMs,
         CancellationToken cancellationToken = default
     )
     {
@@ -259,7 +253,7 @@ internal sealed class Vision : IDisposable
                 return false;
             }
 
-            await DelayAsync(MatchPollMs, cancellationToken).ConfigureAwait(false);
+            await DelayAsync(AppConstants.DelayMs, cancellationToken).ConfigureAwait(false);
         }
     }
 
@@ -611,24 +605,24 @@ internal sealed class Vision : IDisposable
         {
             allocationTimer = Stopwatch.StartNew();
             _logger?.Warn(
-                $"OpenCV allocation failed template='{variant.Key}' templateSize={variant.Template.Width}x{variant.Template.Height} roi={searchArea.Width}x{searchArea.Height} threshold={threshold:0.00} err='{ex.Message}'; reclaiming memory and retrying up to {AllocationRetryTimeoutMs / 1000}s {FormatMemoryDiagnostics()}"
+                $"OpenCV allocation failed template='{variant.Key}' templateSize={variant.Template.Width}x{variant.Template.Height} roi={searchArea.Width}x{searchArea.Height} threshold={threshold:0.00} err='{ex.Message}'; reclaiming memory and retrying up to {AppConstants.TimeoutMs / 1000}s {FormatMemoryDiagnostics()}"
             );
             ReclaimMemory();
             return true;
         }
 
-        if (allocationTimer.ElapsedMilliseconds >= AllocationRetryTimeoutMs)
+        if (allocationTimer.ElapsedMilliseconds >= AppConstants.TimeoutMs)
         {
             _logger?.Error(
-                $"OpenCV allocation failed after {allocationTimer.Elapsed.TotalSeconds:0.0}s (limit={AllocationRetryTimeoutMs / 1000}s) template='{variant.Key}' templateSize={variant.Template.Width}x{variant.Template.Height} roi={searchArea.Width}x{searchArea.Height} threshold={threshold:0.00} err='{ex.Message}' {FormatMemoryDiagnostics()}"
+                $"OpenCV allocation failed after {allocationTimer.Elapsed.TotalSeconds:0.0}s (limit={AppConstants.TimeoutMs / 1000}s) template='{variant.Key}' templateSize={variant.Template.Width}x{variant.Template.Height} roi={searchArea.Width}x{searchArea.Height} threshold={threshold:0.00} err='{ex.Message}' {FormatMemoryDiagnostics()}"
             );
             return false;
         }
 
-        cancellationToken.WaitHandle.WaitOne(AllocationRetryDelayMs);
+        cancellationToken.WaitHandle.WaitOne(AppConstants.DelayMs);
         cancellationToken.ThrowIfCancellationRequested();
         _logger?.Warn(
-            $"OpenCV allocation failed elapsed={allocationTimer.Elapsed.TotalSeconds:0.0}s/{AllocationRetryTimeoutMs / 1000}s template='{variant.Key}' templateSize={variant.Template.Width}x{variant.Template.Height} roi={searchArea.Width}x{searchArea.Height} threshold={threshold:0.00} err='{ex.Message}'; reclaiming memory and retrying {FormatMemoryDiagnostics()}"
+            $"OpenCV allocation failed elapsed={allocationTimer.Elapsed.TotalSeconds:0.0}s/{AppConstants.TimeoutMs / 1000}s template='{variant.Key}' templateSize={variant.Template.Width}x{variant.Template.Height} roi={searchArea.Width}x{searchArea.Height} threshold={threshold:0.00} err='{ex.Message}'; reclaiming memory and retrying {FormatMemoryDiagnostics()}"
         );
         ReclaimMemory();
         return true;

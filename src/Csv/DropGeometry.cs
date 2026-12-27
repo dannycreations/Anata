@@ -1,6 +1,5 @@
 using System.Drawing;
 using System.Globalization;
-using Anata.Android;
 using Anata.Catalog;
 using Anata.Core;
 
@@ -88,7 +87,7 @@ internal sealed class ExternalEdges
 
     internal static readonly int MaxY = Math.Min(
         ScreenCatalog.AttackBarProtectY,
-        AndroidConstants.ScreenHeight - 1
+        AppConstants.ScreenHeight - 1
     );
 
     private readonly Point _center;
@@ -218,7 +217,7 @@ internal sealed class ExternalEdges
 
     public Point ClampInside(Point point)
     {
-        var maxX = AndroidConstants.ScreenWidth - 1;
+        var maxX = AppConstants.ScreenWidth - 1;
         if (
             point.X >= 0
             && point.X <= maxX
@@ -306,7 +305,7 @@ internal sealed class ExternalEdges
 
     private static Point[] SampleEdge(Point start, Point end, int steps)
     {
-        var maxX = AndroidConstants.ScreenWidth - 1;
+        var maxX = AppConstants.ScreenWidth - 1;
         Point ClampPoint(double x, double y) =>
             new(
                 Math.Clamp((int)Math.Round(x, MidpointRounding.AwayFromZero), 0, maxX),
@@ -333,10 +332,6 @@ internal sealed class ExternalEdges
 internal static class DropGeometry
 {
     public const string DefaultMainSide = MapDiamond.BottomRight;
-
-    internal const int MinRandomDelayMs = 10;
-
-    internal const int MaxRandomDelayMs = 99;
 
     internal const int RandomPixelRange = 4;
 
@@ -480,8 +475,7 @@ internal static class DropGeometry
         [MapDiamond.BottomRight] = (1, 2),
     };
 
-    internal static int NextRandomDelayMs(Random random) =>
-        random.Next(MinRandomDelayMs, MaxRandomDelayMs + 1);
+    internal static int NextRandomDelayMs(Random random) => random.Next(10, 100);
 
     internal static string FormatTapCoordinates(in DropPointDetails details) =>
         string.Create(

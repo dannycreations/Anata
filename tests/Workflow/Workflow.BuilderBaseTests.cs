@@ -1,6 +1,6 @@
 using System.Drawing;
-using Anata.Android;
 using Anata.Catalog;
+using Anata.Core;
 using Anata.Csv;
 using Anata.Workflow;
 using Xunit;
@@ -29,7 +29,7 @@ public sealed class WorkflowBuilderBaseTests
 
         var (matched, delayMs) = await harness.StepAsync(ScreenCatalog.BBFindNowButton);
         Assert.Equal("BBFindNowButton", matched?.Name);
-        Assert.Equal(WorkflowEngine.PollMs, delayMs);
+        Assert.Equal(AppConstants.DelayMs, delayMs);
         WorkflowTestHarness.AssertTappedClickTarget(
             ScreenCatalog.BBFindNowButton.Click!,
             Assert.Single(harness.Taps)
@@ -110,7 +110,7 @@ public sealed class WorkflowBuilderBaseTests
                 {
                     var point = scenery.Edges.PickDropPoint(quarter, random);
 
-                    Assert.InRange(point.X, 0, AndroidConstants.ScreenWidth - 1);
+                    Assert.InRange(point.X, 0, AppConstants.ScreenWidth - 1);
                     Assert.InRange(point.Y, 0, ScreenCatalog.AttackBarProtectY);
                     Assert.True(scenery.Diamond.IsInside(point.X, point.Y));
                 }

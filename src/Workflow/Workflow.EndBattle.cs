@@ -23,7 +23,7 @@ internal static class EndBattleHandler
                         .ConfigureAwait(false);
                     ctx.Logger.Info("Confirming battle surrender");
 
-                    return WorkflowEngine.PollMs;
+                    return AppConstants.DelayMs;
                 }
             )
         );
@@ -104,7 +104,7 @@ internal static class EndBattleHandler
         ctx.SurrenderRequested = false;
         ctx.AwaitingMainScreenAfterEndBattle = true;
         engine.ResetCycleState();
-        return WorkflowEngine.PollMs;
+        return AppConstants.DelayMs;
     }
 }
 
@@ -121,9 +121,6 @@ internal sealed record EndBattleResult(
 
 internal static class EndBattleReport
 {
-    private const int RetryDelayMs = 250;
-    private const int ReadTimeoutMs = 5_000;
-
     public static async Task<EndBattleResult?> ReadAsync(
         Func<CancellationToken, Task<ImageFrame>> capture,
         CancellationToken cancellationToken,
@@ -131,7 +128,7 @@ internal static class EndBattleReport
         ImageFrame? initialFrame = null
     )
     {
-        var limit = timeout ?? TimeSpan.FromMilliseconds(ReadTimeoutMs);
+        var limit = timeout ?? TimeSpan.FromMilliseconds(AppConstants.TimeoutMs);
         var timer = Stopwatch.StartNew();
         var frame = initialFrame;
         while (true)
@@ -148,7 +145,7 @@ internal static class EndBattleReport
             }
 
             frame = null;
-            await Vision.DelayAsync(RetryDelayMs, cancellationToken).ConfigureAwait(false);
+            await Vision.DelayAsync(AppConstants.DelayMs, cancellationToken).ConfigureAwait(false);
         }
     }
 

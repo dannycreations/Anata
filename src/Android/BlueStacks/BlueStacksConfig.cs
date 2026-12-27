@@ -245,7 +245,7 @@ internal sealed class BlueStacksConfig(Logger logger, AppConfig config)
 
         logger.Info($"Updated BlueStacks config for '{config.EmulatorInstance}'");
         logger.Debug(
-            $"path='{path}' target={AndroidConstants.ScreenWidth}x{AndroidConstants.ScreenHeight} dpi={AndroidConstants.DisplayDpi} maxFps={AndroidConstants.DisplayFps} changedCount={updatedKeys?.Count ?? 0} keys=[{string.Join(", ", updatedKeys ?? [])}]"
+            $"path='{path}' target={AppConstants.ScreenWidth}x{AppConstants.ScreenHeight} dpi={AppConstants.DisplayDpi} maxFps={AppConstants.DisplayFps} changedCount={updatedKeys?.Count ?? 0} keys=[{string.Join(", ", updatedKeys ?? [])}]"
         );
         return true;
     }
@@ -378,9 +378,9 @@ internal sealed class BlueStacksConfig(Logger logger, AppConfig config)
     {
         var instance = config.EmulatorInstance;
         var prefix = $"bst.instance.{instance}.";
-        var width = AndroidConstants.ScreenWidth.ToString(CultureInfo.InvariantCulture);
-        var height = AndroidConstants.ScreenHeight.ToString(CultureInfo.InvariantCulture);
-        var dpi = AndroidConstants.DisplayDpi.ToString(CultureInfo.InvariantCulture);
+        var width = AppConstants.ScreenWidth.ToString(CultureInfo.InvariantCulture);
+        var height = AppConstants.ScreenHeight.ToString(CultureInfo.InvariantCulture);
+        var dpi = AppConstants.DisplayDpi.ToString(CultureInfo.InvariantCulture);
         return
         [
             ($"{prefix}fb_width", $"\"{width}\""),
@@ -398,7 +398,7 @@ internal sealed class BlueStacksConfig(Logger logger, AppConfig config)
     {
         var instance = config.EmulatorInstance;
         var prefix = $"bst.instance.{instance}.";
-        var displayFps = AndroidConstants.DisplayFps.ToString(CultureInfo.InvariantCulture);
+        var displayFps = AppConstants.DisplayFps.ToString(CultureInfo.InvariantCulture);
         return
         [
             // Per-instance rendering, overlay, and ad-panel overhead.

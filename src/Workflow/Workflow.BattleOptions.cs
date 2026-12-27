@@ -1,6 +1,5 @@
 using System.Diagnostics;
 using System.Drawing;
-using Anata.Android;
 using Anata.Catalog;
 using Anata.Core;
 
@@ -45,12 +44,6 @@ internal sealed class BattleOptionsState
 
 internal sealed class BattleOptionsHandler(BattleOptionsState state)
 {
-    internal const int CheckThrottleMs = 1000;
-    private const int CloseTimeoutMs = 10_000;
-    private const int MaxHandleTimeoutMs = 60_000;
-    private const int RetryDelayMs = 1000;
-    private const int SettleDelayMs = 2000;
-
     private HomeVillageWorkflow? _homeVillage;
 
     public BattleOptionsState State { get; } = state;
@@ -114,7 +107,7 @@ internal sealed class BattleOptionsHandler(BattleOptionsState state)
                 cancellationToken
             )
             .ConfigureAwait(false);
-        return result.Outcome == BattleOptionsOutcome.Unresolved ? WorkflowEngine.PollMs : 0;
+        return result.Outcome == BattleOptionsOutcome.Unresolved ? AppConstants.DelayMs : 0;
     }
 
     public static BattleOptionsKind? DetectPopup(ImageFrame frame) =>
@@ -138,7 +131,7 @@ internal sealed class BattleOptionsHandler(BattleOptionsState state)
             candidateFrame is null
             && !forceCheck
             && State.LastCheckTimestamp is { } lastCheck
-            && Stopwatch.GetElapsedTime(lastCheck).TotalMilliseconds < CheckThrottleMs
+            && Stopwatch.GetElapsedTime(lastCheck).TotalMilliseconds < AppConstants.Delay3Ms
         )
         {
             return new BattleOptionsResult(BattleOptionsOutcome.None, null);
@@ -160,9 +153,9 @@ internal sealed class BattleOptionsHandler(BattleOptionsState state)
         var resolved = false;
         ImageFrame? lastCleanPage0Frame = null;
 
-        while (handlingTimer.ElapsedMilliseconds < MaxHandleTimeoutMs)
+        while (handlingTimer.ElapsedMilliseconds < AppConstants.Timeout4Ms)
         {
-            await Vision.DelayAsync(SettleDelayMs, cancellationToken).ConfigureAwait(false);
+            await Vision.DelayAsync(AppConstants.Delay4Ms, cancellationToken).ConfigureAwait(false);
             if (IsStoppedOrTimedOut(ctx, cancellationToken))
             {
                 return new BattleOptionsResult(BattleOptionsOutcome.Unresolved, null);
@@ -175,7 +168,9 @@ internal sealed class BattleOptionsHandler(BattleOptionsState state)
             {
                 if (!needsBarRefresh)
                 {
-                    ctx.Logger.Debug($"Popup cleared during {SettleDelayMs}ms settle window");
+                    ctx.Logger.Debug(
+                        $"Popup cleared during {AppConstants.Delay4Ms}ms settle window"
+                    );
                     resolved = true;
                     break;
                 }
@@ -255,7 +250,7 @@ internal sealed class BattleOptionsHandler(BattleOptionsState state)
         if (!resolved)
         {
             ctx.Logger.Error(
-                $"Battle Options popup persisted for {handlingTimer.Elapsed.TotalSeconds:0.0}s (limit={MaxHandleTimeoutMs / 1000}s); aborting popup handling"
+                $"Battle Options popup persisted for {handlingTimer.Elapsed.TotalSeconds:0.0}s (limit={AppConstants.Timeout4Ms / 1000}s); aborting popup handling"
             );
             return new BattleOptionsResult(BattleOptionsOutcome.Unresolved, null);
         }
@@ -304,14 +299,9 @@ internal sealed class BattleOptionsHandler(BattleOptionsState state)
             );
 
             await ctx
-                .Device.TapAsync(
-                    clickX,
-                    clickY,
-                    AndroidConstants.DefaultTapDelayMs,
-                    cancellationToken
-                )
+                .Device.TapAsync(clickX, clickY, AppConstants.DelayMs, cancellationToken)
                 .ConfigureAwait(false);
-            await Vision.DelayAsync(RetryDelayMs, cancellationToken).ConfigureAwait(false);
+            await Vision.DelayAsync(AppConstants.Delay3Ms, cancellationToken).ConfigureAwait(false);
 
             current = await ctx.Vision.CaptureAsync(cancellationToken).ConfigureAwait(false);
             var currentKind = DetectPopup(current);
@@ -325,10 +315,10 @@ internal sealed class BattleOptionsHandler(BattleOptionsState state)
                 return (true, currentKind);
             }
 
-            if (closeTimer.ElapsedMilliseconds >= CloseTimeoutMs)
+            if (closeTimer.ElapsedMilliseconds >= AppConstants.TimeoutMs)
             {
                 ctx.Logger.Error(
-                    $"Battle Options popup ({kind}) did not close within {CloseTimeoutMs / 1000}s"
+                    $"Battle Options popup ({kind}) did not close within {AppConstants.TimeoutMs / 1000}s"
                 );
                 break;
             }

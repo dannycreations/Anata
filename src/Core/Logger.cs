@@ -12,7 +12,6 @@ internal sealed class Logger(
 {
     private const string TimestampFormat = "HH:mm:ss.fff";
     private const long BytesPerMegabyte = 1024 * 1024;
-    private const long FileRetryIntervalMs = 30_000;
     private const string DebugLevel = "DEBUG";
     private const string InfoLevel = "INFO";
 
@@ -151,7 +150,7 @@ internal sealed class Logger(
                 }
                 else
                 {
-                    _retryOpenAtTick = Environment.TickCount64 + FileRetryIntervalMs;
+                    _retryOpenAtTick = Environment.TickCount64 + AppConstants.Timeout3Ms;
                     if (openError is not null && !_reportedFileError)
                     {
                         _reportedFileError = true;
@@ -182,7 +181,7 @@ internal sealed class Logger(
             catch (IOException ex)
             {
                 DisposeFileQuietly();
-                _retryOpenAtTick = Environment.TickCount64 + FileRetryIntervalMs;
+                _retryOpenAtTick = Environment.TickCount64 + AppConstants.Timeout3Ms;
                 if (!_reportedFileError)
                 {
                     _reportedFileError = true;

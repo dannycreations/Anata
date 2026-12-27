@@ -1,4 +1,3 @@
-using Anata.Android;
 using Anata.Catalog;
 using Anata.Core;
 
@@ -76,7 +75,7 @@ internal sealed partial class BuilderBaseWorkflow
                 .Device.TapAsync(
                     machinePosition.X,
                     machinePosition.Y,
-                    AndroidConstants.DefaultTapDelayMs,
+                    AppConstants.DelayMs,
                     cancellationToken
                 )
                 .ConfigureAwait(false);
@@ -128,7 +127,7 @@ internal sealed partial class BuilderBaseWorkflow
                     .Device.TapAsync(
                         bomberMatch.Center.X,
                         bomberMatch.Center.Y,
-                        AndroidConstants.DefaultTapDelayMs,
+                        AppConstants.DelayMs,
                         cancellationToken
                     )
                     .ConfigureAwait(false);
@@ -159,7 +158,7 @@ internal sealed partial class BuilderBaseWorkflow
                 .Device.TapAsync(
                     clickX,
                     ScreenCatalog.BBAbilityClickY,
-                    AndroidConstants.DefaultTapDelayMs,
+                    AppConstants.DelayMs,
                     cancellationToken
                 )
                 .ConfigureAwait(false);

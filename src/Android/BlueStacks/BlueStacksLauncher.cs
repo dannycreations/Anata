@@ -12,19 +12,7 @@ internal sealed class BlueStacksLauncher(
     BlueStacksConfig configEditor
 )
 {
-    private const int LaunchTimeoutMilliseconds = 120_000;
-
-    private const int LayoutTimeoutMilliseconds = LaunchTimeoutMilliseconds * 2;
-
-    private const int BootPollMilliseconds = 5000;
-
-    private const int LaunchPollMilliseconds = 1000;
-
-    private const int GameLaunchWaitMilliseconds = 15000;
-
     private const int LaunchLogEveryPolls = 10;
-
-    private const int RebootDelayMilliseconds = 1000;
 
     private static readonly SemaphoreSlim LaunchGate = new(1, 1);
 
@@ -44,7 +32,9 @@ internal sealed class BlueStacksLauncher(
             )
             {
                 await device.StartServerAsync(cancellationToken).ConfigureAwait(false);
-                await device.ConnectAsync(cancellationToken).ConfigureAwait(false);
+                await device
+                    .ConnectAsync(AppConstants.Timeout3Ms, cancellationToken)
+                    .ConfigureAwait(false);
                 logger.Info($"Attached to running BlueStacks instance '{config.EmulatorInstance}'");
                 logger.Debug($"host=0x{host:X} client={width}x{height}");
                 attached = true;
@@ -122,17 +112,29 @@ internal sealed class BlueStacksLauncher(
         var timer = Stopwatch.StartNew();
         if (
             !await WaitUntilAsync(
-                    async () =>
-                    {
-                        var output = await device
-                            .ShellAsync("getprop sys.boot_completed", cancellationToken)
-                            .ConfigureAwait(false);
-                        return output.TrimStart().StartsWith('1');
-                    },
+                    () =>
+                        TryProbeAsync(
+                            async attemptTimeoutMs =>
+                            {
+                                var output = await device
+                                    .ShellAsync(
+                                        "getprop sys.boot_completed",
+                                        attemptTimeoutMs,
+                                        cancellationToken
+                                    )
+                                    .ConfigureAwait(false);
+                                return output.TrimStart().StartsWith('1');
+                            },
+                            timer,
+                            AppConstants.Timeout5Ms,
+                            AppConstants.TimeoutMs,
+                            "Android boot probe",
+                            cancellationToken
+                        ),
                     "Android boot",
                     timer,
                     cancellationToken,
-                    pollMs: BootPollMilliseconds,
+                    pollMs: AppConstants.Delay3Ms,
                     logEveryPolls: 2
                 )
                 .ConfigureAwait(false)
@@ -176,13 +178,13 @@ internal sealed class BlueStacksLauncher(
                 return true;
             }
 
-            if (timer.ElapsedMilliseconds >= LayoutTimeoutMilliseconds)
+            if (timer.ElapsedMilliseconds >= AppConstants.Timeout5Ms)
             {
                 break;
             }
 
             logger.Warn(
-                $"Display verification failed elapsed={timer.Elapsed.TotalSeconds:0.0}s/{LayoutTimeoutMilliseconds / 1000}s client={width}x{height} expected={AndroidConstants.ScreenWidth}x{AndroidConstants.ScreenHeight}; rebooting instance to apply settings"
+                $"Display verification failed elapsed={timer.Elapsed.TotalSeconds:0.0}s/{AppConstants.Timeout5Ms / 1000}s client={width}x{height} expected={AppConstants.ScreenWidth}x{AppConstants.ScreenHeight}; rebooting instance to apply settings"
             );
             if (!File.Exists(config.EmulatorPath))
             {
@@ -206,7 +208,7 @@ internal sealed class BlueStacksLauncher(
         }
 
         logger.Error(
-            $"Failed to reach target resolution {AndroidConstants.ScreenWidth}x{AndroidConstants.ScreenHeight} within {LayoutTimeoutMilliseconds / 1000}s lastSize={lastWidth}x{lastHeight} instance='{config.EmulatorInstance}'; game was not started"
+            $"Failed to reach target resolution {AppConstants.ScreenWidth}x{AppConstants.ScreenHeight} within {AppConstants.Timeout5Ms / 1000}s lastSize={lastWidth}x{lastHeight} instance='{config.EmulatorInstance}'; game was not started"
         );
         return false;
     }
@@ -228,14 +230,14 @@ internal sealed class BlueStacksLauncher(
     {
         cancellationToken.ThrowIfCancellationRequested();
         logger.Debug(
-            $"Launching exe='{config.EmulatorPath}' args='--instance {config.EmulatorInstance}' timeoutMs={LaunchTimeoutMilliseconds}"
+            $"Launching exe='{config.EmulatorPath}' args='--instance {config.EmulatorInstance}' timeoutMs={AppConstants.Timeout5Ms}"
         );
         using var launchedProcess = ProcessRunner.StartUnredirected(
             config.EmulatorPath,
             ["--instance", config.EmulatorInstance]
         );
 
-        // Both waits share this timer: window and ADB together must finish within LaunchTimeoutMilliseconds.
+        // Both waits share this timer: window and ADB together must finish within Timeout5Ms.
         var timer = Stopwatch.StartNew();
         var exitedWithError = false;
         var warnedEarlyExit = false;
@@ -263,7 +265,7 @@ internal sealed class BlueStacksLauncher(
                         {
                             warnedEarlyExit = true;
                             logger.Warn(
-                                $"BlueStacks launcher exited early (exit=0) before window appeared instance='{config.EmulatorInstance}'; continuing to wait up to {LaunchTimeoutMilliseconds / 1000}s"
+                                $"BlueStacks launcher exited early (exit=0) before window appeared instance='{config.EmulatorInstance}'; continuing to wait up to {AppConstants.Timeout5Ms / 1000}s"
                             );
                         }
                     }
@@ -297,11 +299,45 @@ internal sealed class BlueStacksLauncher(
             return false;
         }
 
-        await device.ConnectAsync(cancellationToken).ConfigureAwait(false);
-
+        var connected = false;
         if (
             !await WaitUntilAsync(
-                    () => device.IsConnectedAsync(cancellationToken),
+                    async () =>
+                    {
+                        if (!connected)
+                        {
+                            connected = await TryProbeAsync(
+                                    async attemptTimeoutMs =>
+                                    {
+                                        await device
+                                            .ConnectAsync(attemptTimeoutMs, cancellationToken)
+                                            .ConfigureAwait(false);
+                                        return true;
+                                    },
+                                    timer,
+                                    AppConstants.Timeout5Ms,
+                                    AppConstants.Timeout3Ms,
+                                    "ADB connect",
+                                    cancellationToken
+                                )
+                                .ConfigureAwait(false);
+                            if (!connected)
+                            {
+                                return false;
+                            }
+                        }
+
+                        return await TryProbeAsync(
+                                attemptTimeoutMs =>
+                                    device.IsConnectedAsync(attemptTimeoutMs, cancellationToken),
+                                timer,
+                                AppConstants.Timeout5Ms,
+                                AppConstants.TimeoutMs,
+                                "ADB connection check",
+                                cancellationToken
+                            )
+                            .ConfigureAwait(false);
+                    },
                     "ADB connection",
                     timer,
                     cancellationToken
@@ -322,15 +358,15 @@ internal sealed class BlueStacksLauncher(
         string description,
         Stopwatch timer,
         CancellationToken cancellationToken,
-        int pollMs = LaunchPollMilliseconds,
-        int timeoutMs = LaunchTimeoutMilliseconds,
+        int pollMs = AppConstants.Delay3Ms,
+        int timeoutMs = AppConstants.Timeout5Ms,
         int logEveryPolls = LaunchLogEveryPolls
     )
     {
         var pollCount = 0;
         while (!await isReady().ConfigureAwait(false))
         {
-            if (timer.ElapsedMilliseconds > timeoutMs)
+            if (timer.ElapsedMilliseconds >= timeoutMs)
             {
                 logger.Error(
                     $"Timed out waiting for {description} elapsed={timer.Elapsed.TotalSeconds:0.0}s limit={timeoutMs / 1000.0:0.0}s polls={pollCount}"
@@ -351,14 +387,49 @@ internal sealed class BlueStacksLauncher(
         return true;
     }
 
+    private async Task<bool> TryProbeAsync(
+        Func<int, Task<bool>> probe,
+        Stopwatch timer,
+        int totalTimeoutMs,
+        int maxAttemptTimeoutMs,
+        string label,
+        CancellationToken cancellationToken
+    )
+    {
+        var remainingMs = RemainingTimeoutMs(timer, totalTimeoutMs);
+        if (remainingMs <= 0)
+        {
+            return false;
+        }
+
+        try
+        {
+            return await probe(Math.Min(remainingMs, maxAttemptTimeoutMs)).ConfigureAwait(false);
+        }
+        catch (DeviceOfflineException ex)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            logger.Debug(
+                $"{label} not ready yet instance='{config.EmulatorInstance}' elapsed={timer.Elapsed.TotalSeconds:0.0}s err='{ex.Message}'; retrying"
+            );
+            return false;
+        }
+    }
+
+    private static int RemainingTimeoutMs(Stopwatch timer, int timeoutMs)
+    {
+        var remaining = timeoutMs - timer.ElapsedMilliseconds;
+        return remaining <= 0 ? 0 : (int)Math.Min(remaining, int.MaxValue);
+    }
+
     private async Task ConfigureWindowManagerAsync(CancellationToken cancellationToken)
     {
         logger.Debug(
-            $"Resetting Android wm size, setting density={AndroidConstants.DisplayDpi} font_scale=1.0"
+            $"Resetting Android wm size, setting density={AppConstants.DisplayDpi} font_scale=1.0"
         );
         await device
             .ShellAsync(
-                $"wm size reset; wm density {AndroidConstants.DisplayDpi}; settings put system font_scale 1.0",
+                $"wm size reset; wm density {AppConstants.DisplayDpi}; settings put system font_scale 1.0",
                 cancellationToken
             )
             .ConfigureAwait(false);
@@ -410,7 +481,7 @@ internal sealed class BlueStacksLauncher(
     {
         await ConfigureWindowManagerAsync(cancellationToken).ConfigureAwait(false);
         CloseInstance(cancellationToken);
-        await Vision.DelayAsync(RebootDelayMilliseconds, cancellationToken).ConfigureAwait(false);
+        await Vision.DelayAsync(AppConstants.Delay3Ms, cancellationToken).ConfigureAwait(false);
         return configEditor.SetConfiguration();
     }
 
@@ -424,17 +495,27 @@ internal sealed class BlueStacksLauncher(
             return false;
         }
 
+        var timer = Stopwatch.StartNew();
         var started = await WaitUntilAsync(
-                () => device.IsGameRunningAsync(cancellationToken),
+                () =>
+                    TryProbeAsync(
+                        attemptTimeoutMs =>
+                            device.IsGameRunningAsync(attemptTimeoutMs, cancellationToken),
+                        timer,
+                        AppConstants.Timeout3Ms,
+                        AppConstants.TimeoutMs,
+                        "Game startup check",
+                        cancellationToken
+                    ),
                 "Game startup",
-                Stopwatch.StartNew(),
+                timer,
                 cancellationToken,
-                timeoutMs: GameLaunchWaitMilliseconds
+                timeoutMs: AppConstants.Timeout3Ms
             )
             .ConfigureAwait(false);
         if (started)
         {
-            logger.Debug($"Game process confirmed running pkg={AndroidConstants.GamePackage}");
+            logger.Debug($"Game process confirmed running pkg={AppConstants.GamePackage}");
         }
         return started;
     }

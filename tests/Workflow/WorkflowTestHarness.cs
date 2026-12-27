@@ -66,31 +66,31 @@ internal sealed class WorkflowTestHarness : IDisposable
 
     public static ImageFrame BlankFrame() =>
         new(
-            new byte[AndroidConstants.ScreenWidth * AndroidConstants.ScreenHeight * 4],
-            AndroidConstants.ScreenWidth,
-            AndroidConstants.ScreenHeight
+            new byte[AppConstants.ScreenWidth * AppConstants.ScreenHeight * 4],
+            AppConstants.ScreenWidth,
+            AppConstants.ScreenHeight
         );
 
     public static ImageFrame FrameWithSpecs(params VisionSpec[] specs)
     {
-        var rgba = new byte[AndroidConstants.ScreenWidth * AndroidConstants.ScreenHeight * 4];
+        var rgba = new byte[AppConstants.ScreenWidth * AppConstants.ScreenHeight * 4];
         foreach (var spec in specs)
         {
-            StampSpec(rgba, AndroidConstants.ScreenWidth, AndroidConstants.ScreenHeight, spec);
+            StampSpec(rgba, AppConstants.ScreenWidth, AppConstants.ScreenHeight, spec);
         }
 
-        return new ImageFrame(rgba, AndroidConstants.ScreenWidth, AndroidConstants.ScreenHeight);
+        return new ImageFrame(rgba, AppConstants.ScreenWidth, AppConstants.ScreenHeight);
     }
 
     public static ImageFrame FrameWithPixels(params (int X, int Y, int Rgb)[] pixels)
     {
-        var rgba = new byte[AndroidConstants.ScreenWidth * AndroidConstants.ScreenHeight * 4];
+        var rgba = new byte[AppConstants.ScreenWidth * AppConstants.ScreenHeight * 4];
         foreach (var (x, y, rgb) in pixels)
         {
-            SetPixel(rgba, AndroidConstants.ScreenWidth, x, y, rgb);
+            SetPixel(rgba, AppConstants.ScreenWidth, x, y, rgb);
         }
 
-        return new ImageFrame(rgba, AndroidConstants.ScreenWidth, AndroidConstants.ScreenHeight);
+        return new ImageFrame(rgba, AppConstants.ScreenWidth, AppConstants.ScreenHeight);
     }
 
     public ScreenRule? Match(params VisionSpec[] specs)

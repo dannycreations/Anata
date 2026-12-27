@@ -12,27 +12,16 @@ internal sealed class BlueStacksResolution(
     BlueStacksConfig configEditor
 )
 {
-    private const int ResizeTimeoutMilliseconds = 20_000;
-
-    private const int ResizeRetryDelayMilliseconds = 250;
-
-    private const int ClientResizePollMilliseconds = 100;
-
-    private const int ClientResizeWaitMilliseconds = 3000;
-
     public async Task<bool> CheckScreenAsync(
         int clientWidth,
         int clientHeight,
         CancellationToken cancellationToken = default
     )
     {
-        if (
-            clientWidth != AndroidConstants.ScreenWidth
-            || clientHeight != AndroidConstants.ScreenHeight
-        )
+        if (clientWidth != AppConstants.ScreenWidth || clientHeight != AppConstants.ScreenHeight)
         {
             logger.Warn(
-                $"Client size mismatch actual={clientWidth}x{clientHeight} expected={AndroidConstants.ScreenWidth}x{AndroidConstants.ScreenHeight}"
+                $"Client size mismatch actual={clientWidth}x{clientHeight} expected={AppConstants.ScreenWidth}x{AppConstants.ScreenHeight}"
             );
             return false;
         }
@@ -75,8 +64,8 @@ internal sealed class BlueStacksResolution(
         CancellationToken cancellationToken = default
     )
     {
-        const int targetWidth = AndroidConstants.ScreenWidth;
-        const int targetHeight = AndroidConstants.ScreenHeight;
+        const int targetWidth = AppConstants.ScreenWidth;
+        const int targetHeight = AppConstants.ScreenHeight;
         var timer = Stopwatch.StartNew();
         var lastWidth = 0;
         var lastHeight = 0;
@@ -103,14 +92,12 @@ internal sealed class BlueStacksResolution(
 
         async Task<bool> DelayOrTimeoutAsync()
         {
-            if (timer.ElapsedMilliseconds >= ResizeTimeoutMilliseconds)
+            if (timer.ElapsedMilliseconds >= AppConstants.TimeoutMs)
             {
                 return false;
             }
 
-            await Vision
-                .DelayAsync(ResizeRetryDelayMilliseconds, cancellationToken)
-                .ConfigureAwait(false);
+            await Vision.DelayAsync(AppConstants.DelayMs, cancellationToken).ConfigureAwait(false);
             return true;
         }
 
@@ -127,7 +114,7 @@ internal sealed class BlueStacksResolution(
                 lastWidth = width;
                 lastHeight = height;
                 logger.Debug(
-                    $"Attempt {attempt + 1} elapsed={timer.Elapsed.TotalSeconds:0.0}s/{ResizeTimeoutMilliseconds / 1000}s: client unavailable actual={width}x{height} host=0x{host:X}"
+                    $"Attempt {attempt + 1} elapsed={timer.Elapsed.TotalSeconds:0.0}s/{AppConstants.TimeoutMs / 1000}s: client unavailable actual={width}x{height} host=0x{host:X}"
                         + (host != IntPtr.Zero ? " action=restore" : string.Empty)
                 );
                 if (host != IntPtr.Zero)
@@ -150,7 +137,7 @@ internal sealed class BlueStacksResolution(
             if (attempt == 0)
             {
                 logger.Debug(
-                    $"Resizing emulator window client={width}x{height} target={targetWidth}x{targetHeight} timeoutMs={ResizeTimeoutMilliseconds}"
+                    $"Resizing emulator window client={width}x{height} target={targetWidth}x{targetHeight} timeoutMs={AppConstants.TimeoutMs}"
                 );
                 if (
                     await ZoomPreResizeAsync(host, width, height, cancellationToken)
@@ -181,7 +168,7 @@ internal sealed class BlueStacksResolution(
             )
             {
                 logger.Debug(
-                    $"Attempt {attempt + 1} elapsed={timer.Elapsed.TotalSeconds:0.0}s/{ResizeTimeoutMilliseconds / 1000}s: GetWindowRect failed host=0x{host:X}"
+                    $"Attempt {attempt + 1} elapsed={timer.Elapsed.TotalSeconds:0.0}s/{AppConstants.TimeoutMs / 1000}s: GetWindowRect failed host=0x{host:X}"
                 );
                 if (!await DelayOrTimeoutAsync().ConfigureAwait(false))
                 {
@@ -228,7 +215,7 @@ internal sealed class BlueStacksResolution(
             if (!BlueStacksWindow.ResizeWindow(host, targetWindowWidth, targetWindowHeight))
             {
                 logger.Warn(
-                    $"Attempt {attempt + 1} elapsed={timer.Elapsed.TotalSeconds:0.0}s/{ResizeTimeoutMilliseconds / 1000}s: SetWindowPos failed targetOuter={targetWindowWidth}x{targetWindowHeight} host=0x{host:X}"
+                    $"Attempt {attempt + 1} elapsed={timer.Elapsed.TotalSeconds:0.0}s/{AppConstants.TimeoutMs / 1000}s: SetWindowPos failed targetOuter={targetWindowWidth}x{targetWindowHeight} host=0x{host:X}"
                 );
                 if (!await DelayOrTimeoutAsync().ConfigureAwait(false))
                 {
@@ -259,7 +246,7 @@ internal sealed class BlueStacksResolution(
             }
 
             logger.Debug(
-                $"Attempt {attempt + 1} elapsed={timer.Elapsed.TotalSeconds:0.0}s/{ResizeTimeoutMilliseconds / 1000}s: requestedOuter={targetWindowWidth}x{targetWindowHeight} nudge={expectControlResize} gotClient={width}x{height}"
+                $"Attempt {attempt + 1} elapsed={timer.Elapsed.TotalSeconds:0.0}s/{AppConstants.TimeoutMs / 1000}s: requestedOuter={targetWindowWidth}x{targetWindowHeight} nudge={expectControlResize} gotClient={width}x{height}"
             );
             if (!await DelayOrTimeoutAsync().ConfigureAwait(false))
             {
@@ -268,7 +255,7 @@ internal sealed class BlueStacksResolution(
         }
 
         logger.Warn(
-            $"Resize timed out after {timer.Elapsed.TotalSeconds:0.0}s (limit={ResizeTimeoutMilliseconds / 1000}s) lastClient={lastWidth}x{lastHeight} target={targetWidth}x{targetHeight}"
+            $"Resize timed out after {timer.Elapsed.TotalSeconds:0.0}s (limit={AppConstants.TimeoutMs / 1000}s) lastClient={lastWidth}x{lastHeight} target={targetWidth}x{targetHeight}"
         );
         return (lastWidth, lastHeight);
     }
@@ -290,20 +277,20 @@ internal sealed class BlueStacksResolution(
         if (attempt == 0 && clientSize is { } client)
         {
             return (
-                AndroidConstants.ScreenWidth + windowWidth - client.Width,
-                AndroidConstants.ScreenHeight + windowHeight - client.Height,
+                AppConstants.ScreenWidth + windowWidth - client.Width,
+                AppConstants.ScreenHeight + windowHeight - client.Height,
                 true
             );
         }
 
-        var adjustX = AndroidConstants.ScreenWidth - width;
-        var adjustY = AndroidConstants.ScreenHeight - height;
+        var adjustX = AppConstants.ScreenWidth - width;
+        var adjustY = AppConstants.ScreenHeight - height;
         var expectControlResize = true;
 
         if (attempt == 2)
         {
             expectControlResize = false;
-            if (height == AndroidConstants.ScreenHeight || width != AndroidConstants.ScreenWidth)
+            if (height == AppConstants.ScreenHeight || width != AppConstants.ScreenWidth)
             {
                 adjustY = 0;
                 adjustedHeightOnAttempt2 = false;
@@ -350,8 +337,8 @@ internal sealed class BlueStacksResolution(
 
         var zoom =
             (
-                (double)AndroidConstants.ScreenWidth / Math.Max(1, width)
-                + (double)AndroidConstants.ScreenHeight / Math.Max(1, height)
+                (double)AppConstants.ScreenWidth / Math.Max(1, width)
+                + (double)AppConstants.ScreenHeight / Math.Max(1, height)
             ) / 2.0;
         var applied = BlueStacksWindow.ResizeWindow(
             host,
@@ -360,9 +347,7 @@ internal sealed class BlueStacksResolution(
         );
         if (applied)
         {
-            await Vision
-                .DelayAsync(ClientResizePollMilliseconds, cancellationToken)
-                .ConfigureAwait(false);
+            await Vision.DelayAsync(AppConstants.DelayMs, cancellationToken).ConfigureAwait(false);
         }
         return applied;
     }
@@ -373,15 +358,9 @@ internal sealed class BlueStacksResolution(
         CancellationToken cancellationToken
     )
     {
-        for (
-            var elapsed = 0;
-            elapsed < ClientResizeWaitMilliseconds;
-            elapsed += ClientResizePollMilliseconds
-        )
+        for (var elapsed = 0; elapsed < AppConstants.TimeoutMs; elapsed += AppConstants.DelayMs)
         {
-            await Vision
-                .DelayAsync(ClientResizePollMilliseconds, cancellationToken)
-                .ConfigureAwait(false);
+            await Vision.DelayAsync(AppConstants.DelayMs, cancellationToken).ConfigureAwait(false);
 
             // Poll the BlueStacksApp child control directly so its dimensions match
             // previousWidth/previousHeight and ScreenWidth/ScreenHeight; PID lookup is cached.

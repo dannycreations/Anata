@@ -1,6 +1,5 @@
 using System.Drawing;
 using System.Globalization;
-using Anata.Android;
 using Anata.Catalog;
 using Anata.Config;
 using Anata.Core;
@@ -568,11 +567,10 @@ public sealed class WorkflowHomeVillageTests
             .ResolveRemainingDropTargets(emptyAction, 10, dropVectors, new Random(1))
             .ToArray();
         Assert.Null(emptyTargets[0].ChangePointDelayMs);
-        Assert.NotNull(emptyTargets[1].ChangePointDelayMs);
-        Assert.InRange(
-            emptyTargets[1].ChangePointDelayMs!.Value,
-            DropGeometry.MinRandomDelayMs,
-            DropGeometry.MaxRandomDelayMs
+        var fallbackDelay = emptyTargets[1].ChangePointDelayMs;
+        Assert.True(
+            fallbackDelay is { } delay && IsTwoDigit(delay),
+            $"expected a two-digit fallback delay, got {fallbackDelay?.ToString(CultureInfo.InvariantCulture) ?? "null"}"
         );
         Assert.Null(emptyTargets[2].ChangePointDelayMs);
         Assert.Null(emptyTargets[3].ChangePointDelayMs);
@@ -605,7 +603,9 @@ public sealed class WorkflowHomeVillageTests
             .Select(_ => DropGeometry.NextRandomDelayMs(random))
             .ToArray();
 
-        Assert.All(values, value => Assert.InRange(value, 10, 99));
+        Assert.All(values, value =>
+            Assert.True(IsTwoDigit(value), $"expected a two-digit delay, got {value}")
+        );
         Assert.True(values.Distinct().Count() > 10);
     }
 
@@ -624,20 +624,26 @@ public sealed class WorkflowHomeVillageTests
         );
         Assert.Equal(0, HomeVillageWorkflow.PickDelayOrFallback(zeroAction.SleepAfter, random));
 
-        Assert.InRange(
-            HomeVillageWorkflow.PickDelayOrFallback(emptyAction.TapDelay, random),
-            DropGeometry.MinRandomDelayMs,
-            DropGeometry.MaxRandomDelayMs
+        var emptyTapDelay = HomeVillageWorkflow.PickDelayOrFallback(emptyAction.TapDelay, random);
+        Assert.True(
+            IsTwoDigit(emptyTapDelay),
+            $"expected a two-digit fallback delay, got {emptyTapDelay}"
         );
-        Assert.InRange(
-            HomeVillageWorkflow.PickDelayOrFallback(emptyAction.IndexChangeDelay, random),
-            DropGeometry.MinRandomDelayMs,
-            DropGeometry.MaxRandomDelayMs
+        var emptyIndexChangeDelay = HomeVillageWorkflow.PickDelayOrFallback(
+            emptyAction.IndexChangeDelay,
+            random
         );
-        Assert.InRange(
-            HomeVillageWorkflow.PickDelayOrFallback(emptyAction.SleepAfter, random),
-            DropGeometry.MinRandomDelayMs,
-            DropGeometry.MaxRandomDelayMs
+        Assert.True(
+            IsTwoDigit(emptyIndexChangeDelay),
+            $"expected a two-digit fallback delay, got {emptyIndexChangeDelay}"
+        );
+        var emptySleepAfter = HomeVillageWorkflow.PickDelayOrFallback(
+            emptyAction.SleepAfter,
+            random
+        );
+        Assert.True(
+            IsTwoDigit(emptySleepAfter),
+            $"expected a two-digit fallback delay, got {emptySleepAfter}"
         );
 
         Assert.InRange(
@@ -888,7 +894,7 @@ public sealed class WorkflowHomeVillageTests
         Assert.Equal(10, clampedEdge.Count);
         Assert.All(clampedEdge, point =>
         {
-            Assert.InRange(point.X, 0, AndroidConstants.ScreenWidth - 1);
+            Assert.InRange(point.X, 0, AppConstants.ScreenWidth - 1);
             Assert.InRange(point.Y, 0, ScreenCatalog.AttackBarProtectY);
             Assert.True(DropGeometry.HomeVillageDiamond.IsInside(point.X, point.Y));
         });
@@ -910,7 +916,7 @@ public sealed class WorkflowHomeVillageTests
                 rangeX: 4,
                 rangeY: 4
             );
-            Assert.InRange(resolved.X, 0, AndroidConstants.ScreenWidth - 1);
+            Assert.InRange(resolved.X, 0, AppConstants.ScreenWidth - 1);
             Assert.InRange(resolved.Y, 0, ScreenCatalog.AttackBarProtectY);
             Assert.True(DropGeometry.HomeVillageDiamond.IsInside(resolved.X, resolved.Y));
         }
@@ -936,7 +942,7 @@ public sealed class WorkflowHomeVillageTests
         foreach (var outside in outsidePoints)
         {
             var clamped = DropGeometry.HomeVillageEdges.ClampInside(outside);
-            Assert.InRange(clamped.X, 0, AndroidConstants.ScreenWidth - 1);
+            Assert.InRange(clamped.X, 0, AppConstants.ScreenWidth - 1);
             Assert.InRange(clamped.Y, 0, ScreenCatalog.AttackBarProtectY);
             Assert.True(DropGeometry.HomeVillageDiamond.IsInside(clamped.X, clamped.Y));
         }
@@ -965,7 +971,7 @@ public sealed class WorkflowHomeVillageTests
                     origin.Y,
                     random
                 );
-                Assert.InRange(jittered.X, 0, AndroidConstants.ScreenWidth - 1);
+                Assert.InRange(jittered.X, 0, AppConstants.ScreenWidth - 1);
                 Assert.InRange(jittered.Y, 0, ScreenCatalog.AttackBarProtectY);
                 Assert.True(DropGeometry.HomeVillageDiamond.IsInside(jittered.X, jittered.Y));
             }
@@ -981,7 +987,7 @@ public sealed class WorkflowHomeVillageTests
             Assert.Equal(101, outZone.Count);
             Assert.All(outZone, point =>
             {
-                Assert.InRange(point.X, 0, AndroidConstants.ScreenWidth - 1);
+                Assert.InRange(point.X, 0, AppConstants.ScreenWidth - 1);
                 Assert.InRange(point.Y, 0, ScreenCatalog.AttackBarProtectY);
             });
 
@@ -993,9 +999,12 @@ public sealed class WorkflowHomeVillageTests
             Assert.Equal(full.Count, down.Count + up.Count);
             Assert.All(full, point =>
             {
-                Assert.InRange(point.X, 0, AndroidConstants.ScreenWidth - 1);
+                Assert.InRange(point.X, 0, AppConstants.ScreenWidth - 1);
                 Assert.InRange(point.Y, 0, ScreenCatalog.AttackBarProtectY);
             });
         }
     }
+
+    private static bool IsTwoDigit(int value) =>
+        value is >= 0 && value.ToString(CultureInfo.InvariantCulture).Length == 2;
 }

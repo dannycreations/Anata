@@ -1,5 +1,6 @@
 using Anata.Catalog;
 using Anata.Config;
+using Anata.Core;
 using Anata.Workflow;
 using Xunit;
 
@@ -70,7 +71,7 @@ public sealed class WorkflowTests
         var (matched, delayMs) = await harness.StepAsync();
 
         Assert.Null(matched);
-        Assert.Equal(WorkflowEngine.PollMs, delayMs);
+        Assert.Equal(AppConstants.DelayMs, delayMs);
         Assert.Equal(1, harness.CaptureCount);
     }
 

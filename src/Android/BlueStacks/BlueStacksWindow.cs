@@ -3,6 +3,7 @@ using System.Globalization;
 using System.Management;
 using System.Runtime.InteropServices;
 using System.Runtime.Versioning;
+using Anata.Core;
 
 namespace Anata.Android;
 
@@ -13,8 +14,6 @@ internal static class BlueStacksWindow
     private const int SwRestore = 9;
 
     private const uint SwpResizeFlags = 0x0002 | 0x0004 | 0x0010 | 0x0200 | 0x0400;
-
-    private const int ProcessIdMissTtlMs = 2000;
 
     private static readonly IntPtr DpiAwarenessContextPerMonitorAwareV2 = new(-4);
 
@@ -191,7 +190,7 @@ internal static class BlueStacksWindow
     }
 
     private static bool IsCacheFresh(long lastQueryTick) =>
-        Environment.TickCount64 - lastQueryTick < ProcessIdMissTtlMs;
+        Environment.TickCount64 - lastQueryTick < AppConstants.Delay3Ms;
 
     private static bool TryFindHostWindowByTitle(
         string instance,
@@ -279,8 +278,8 @@ internal static class BlueStacksWindow
 
                         matched = true;
                         foundWidth =
-                            rect.Width == AndroidConstants.ScreenWidth - 1
-                                ? AndroidConstants.ScreenWidth
+                            rect.Width == AppConstants.ScreenWidth - 1
+                                ? AppConstants.ScreenWidth
                                 : rect.Width;
                         foundHeight = rect.Height;
                         return false;

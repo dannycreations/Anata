@@ -1,4 +1,3 @@
-using Anata.Android;
 using Anata.Catalog;
 using Anata.Core;
 using Anata.Csv;
@@ -128,7 +127,7 @@ internal sealed partial class BuilderBaseWorkflow
                 .Device.TapAsync(
                     slot.SelectPoint.X,
                     slot.SelectPoint.Y,
-                    AndroidConstants.DefaultTapDelayMs,
+                    AppConstants.DelayMs,
                     cancellationToken
                 )
                 .ConfigureAwait(false);

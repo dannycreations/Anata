@@ -1,4 +1,5 @@
 using Anata.Config;
+using Anata.Core;
 using Anata.Gui.Config;
 using Anata.Gui.Profile;
 
@@ -41,8 +42,6 @@ internal readonly record struct ActionButtonsSnapshot(
 
 internal sealed class MainController : IDisposable
 {
-    private const long CloseTimeoutMs = 10_000;
-
     private readonly ProfileController _profiles;
     private readonly ConfigController _config = new();
 
@@ -312,7 +311,7 @@ internal sealed class MainController : IDisposable
         if (!_closeRequested)
         {
             _closeRequested = true;
-            _closeDeadlineTick = Environment.TickCount64 + CloseTimeoutMs;
+            _closeDeadlineTick = Environment.TickCount64 + AppConstants.TimeoutMs;
             _profiles.StopAll();
             startedClosing = true;
         }

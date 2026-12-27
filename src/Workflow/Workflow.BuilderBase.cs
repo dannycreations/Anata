@@ -8,12 +8,6 @@ namespace Anata.Workflow;
 
 internal sealed partial class BuilderBaseWorkflow
 {
-    private const int PrepareTimeoutMs = 60_000;
-    private const int BattleTimeoutMs = 120_000;
-    private const int SceneryPollMs = 1000;
-    private const int SceneryTimeoutMs = 60_000;
-    private const int Stage2TransitionDelayMs = 3000;
-
     internal sealed record SceneryGeometry(string TemplateKey, ExternalEdges Edges)
     {
         public MapDiamond Diamond => Edges.Diamond;
@@ -34,7 +28,7 @@ internal sealed partial class BuilderBaseWorkflow
         public Point? MachineCenter { get; set; }
         public bool IsMachineCopter { get; set; }
         public bool IsMachineAlive { get; set; }
-        public AttackPhase Phase { get; } = new(PrepareTimeoutMs, BattleTimeoutMs);
+        public AttackPhase Phase { get; } = new(AppConstants.Timeout4Ms, AppConstants.Timeout5Ms);
         public List<AbilitySlot> AbilitySlots { get; } = [];
     }
 
@@ -142,7 +136,7 @@ internal sealed partial class BuilderBaseWorkflow
         ResetFindUnavailable();
         _enteredViaMatchmaking = true;
 
-        return WorkflowEngine.PollMs;
+        return AppConstants.DelayMs;
     }
 
     private async Task<int> HandleFindUnavailableAsync(
@@ -154,7 +148,7 @@ internal sealed partial class BuilderBaseWorkflow
             .HandleFindUnavailableAsync(
                 ctx,
                 _findUnavailableTimer,
-                BattleTimeoutMs,
+                AppConstants.Timeout5Ms,
                 cancellationToken
             )
             .ConfigureAwait(false);
@@ -172,7 +166,7 @@ internal sealed partial class BuilderBaseWorkflow
             stage.SecondStageBannerSeen = true;
         }
 
-        return Task.FromResult(WorkflowEngine.PollMs);
+        return Task.FromResult(AppConstants.DelayMs);
     }
 
     private async Task<int> HandleBattleTickAsync(
@@ -197,7 +191,7 @@ internal sealed partial class BuilderBaseWorkflow
                 var stageNumber = _stage?.IsSecondStage == true ? 2 : 1;
                 ctx.Logger.Info($"Surrendering Builder Base stage {stageNumber}");
             }
-            return WorkflowEngine.PollMs;
+            return AppConstants.DelayMs;
         }
 
         if (_stage is null)
@@ -209,7 +203,7 @@ internal sealed partial class BuilderBaseWorkflow
             ctx.BattleEntered = true;
             ctx.Logger.Info($"Starting Builder Base stage {(isSecondStage ? 2 : 1)}");
             ctx.Logger.Debug(
-                $"prepareTimeoutMs={PrepareTimeoutMs} battleTimeoutMs={BattleTimeoutMs}"
+                $"prepareTimeoutMs={AppConstants.Timeout4Ms} battleTimeoutMs={AppConstants.Timeout5Ms}"
             );
         }
 
@@ -258,11 +252,11 @@ internal sealed partial class BuilderBaseWorkflow
             }
 
             stage.SceneryTimer ??= Stopwatch.StartNew();
-            if (stage.SceneryTimer.ElapsedMilliseconds >= SceneryTimeoutMs)
+            if (stage.SceneryTimer.ElapsedMilliseconds >= AppConstants.Timeout4Ms)
             {
                 var expected = string.Join('/', scenerySpecs.Select(spec => spec.Key));
                 ctx.Logger.Warn(
-                    $"Stage {currentStageNumber} scenery not detected timeout={SceneryTimeoutMs / 1000}s expected=[{expected}]; surrendering battle"
+                    $"Stage {currentStageNumber} scenery not detected timeout={AppConstants.Timeout4Ms / 1000}s expected=[{expected}]; surrendering battle"
                 );
                 ctx.SurrenderRequested = true;
                 if (
@@ -281,7 +275,7 @@ internal sealed partial class BuilderBaseWorkflow
                 {
                     ctx.Logger.Warn("BBEndBattleButton not found; waiting for next frame");
                 }
-                return WorkflowEngine.PollMs;
+                return AppConstants.DelayMs;
             }
 
             if (++stage.SceneryPolls % 10 == 0)
@@ -291,7 +285,7 @@ internal sealed partial class BuilderBaseWorkflow
                 );
             }
 
-            return SceneryPollMs;
+            return AppConstants.Delay3Ms;
         }
 
         if (stage.DeployPass < 2)
@@ -330,7 +324,7 @@ internal sealed partial class BuilderBaseWorkflow
 
             if (stopped)
             {
-                return WorkflowEngine.PollMs;
+                return AppConstants.DelayMs;
             }
 
             stage.DeployPass = attackBarEmpty ? 2 : stage.DeployPass + 1;
@@ -340,10 +334,8 @@ internal sealed partial class BuilderBaseWorkflow
         if (stage.SecondStageBannerSeen)
         {
             ctx.Logger.Info("Advancing to Builder Base stage 2");
-            ctx.Logger.Debug($"settleDelayMs={Stage2TransitionDelayMs}");
-            await Vision
-                .DelayAsync(Stage2TransitionDelayMs, cancellationToken)
-                .ConfigureAwait(false);
+            ctx.Logger.Debug($"settleDelayMs={AppConstants.Delay4Ms}");
+            await Vision.DelayAsync(AppConstants.Delay4Ms, cancellationToken).ConfigureAwait(false);
             _stage = null;
             _advanceToStage2Pending = true;
             return 0;
@@ -386,6 +378,6 @@ internal sealed partial class BuilderBaseWorkflow
                 cancellationToken
             )
             .ConfigureAwait(false);
-        return WorkflowEngine.PollMs;
+        return AppConstants.DelayMs;
     }
 }

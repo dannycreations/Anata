@@ -15,12 +15,6 @@ internal enum BoatWaitResult
 
 internal sealed class VillageHandler(ElixirCartHandler elixirCart)
 {
-    private const int SwitchVerifyTimeoutMs = 6000;
-    private const int SwitchTimeoutMs = 24_000;
-    private const int SwitchSettleMs = 3000;
-    private const int BoatTapDelayMs = 120;
-    private const int MissingBattleButtonTimeoutMs = 120_000;
-
     private bool _initialZoomDone;
     private long? _switchStartedAt;
     private long? _boatWaitStartedAt;
@@ -79,7 +73,9 @@ internal sealed class VillageHandler(ElixirCartHandler elixirCart)
             return BoatWaitResult.Ready;
         }
 
-        if (Stopwatch.GetElapsedTime(startedAt, nowTicks).TotalMilliseconds < SwitchVerifyTimeoutMs)
+        if (
+            Stopwatch.GetElapsedTime(startedAt, nowTicks).TotalMilliseconds < AppConstants.TimeoutMs
+        )
         {
             return BoatWaitResult.Waiting;
         }
@@ -93,7 +89,7 @@ internal sealed class VillageHandler(ElixirCartHandler elixirCart)
         _switchStartedAt ??= nowTicks;
         if (
             Stopwatch.GetElapsedTime(_switchStartedAt.Value, nowTicks).TotalMilliseconds
-            >= SwitchTimeoutMs
+            >= AppConstants.Timeout2Ms
         )
         {
             _switchStartedAt = null;
@@ -177,11 +173,11 @@ internal sealed class VillageHandler(ElixirCartHandler elixirCart)
         {
             _missingBattleButtonTimer = null;
             ctx.Logger.Info("Opened Battle menu");
-            return WorkflowEngine.PollMs;
+            return AppConstants.DelayMs;
         }
 
         _missingBattleButtonTimer ??= Stopwatch.StartNew();
-        if (_missingBattleButtonTimer.ElapsedMilliseconds >= MissingBattleButtonTimeoutMs)
+        if (_missingBattleButtonTimer.ElapsedMilliseconds >= AppConstants.Timeout5Ms)
         {
             _missingBattleButtonTimer = null;
             await ctx.RestartGameAsync(
@@ -192,7 +188,7 @@ internal sealed class VillageHandler(ElixirCartHandler elixirCart)
             return 0;
         }
 
-        return WorkflowEngine.PollMs;
+        return AppConstants.DelayMs;
     }
 
     private async Task<int> SwitchVillageAsync(
@@ -208,15 +204,15 @@ internal sealed class VillageHandler(ElixirCartHandler elixirCart)
         var waitResult = CheckBoatWait(nowTicks);
         if (waitResult == BoatWaitResult.Waiting)
         {
-            return WorkflowEngine.PollMs;
+            return AppConstants.DelayMs;
         }
 
         if (waitResult == BoatWaitResult.Exhausted)
         {
             ctx.Logger.Warn(
-                $"Failed to switch from {source} to {destination} within {SwitchTimeoutMs / 1000}s"
+                $"Failed to switch from {source} to {destination} within {AppConstants.Timeout2Ms / 1000}s"
             );
-            return 1000;
+            return AppConstants.Delay3Ms;
         }
 
         if (waitResult == BoatWaitResult.TimedOutRetry)
@@ -225,7 +221,7 @@ internal sealed class VillageHandler(ElixirCartHandler elixirCart)
                 .GetElapsedTime(_switchStartedAt!.Value, nowTicks)
                 .TotalSeconds;
             ctx.Logger.Warn(
-                $"Did not detect {destination} after tapping boat elapsed={elapsedSeconds:0.0}s/{SwitchTimeoutMs / 1000}s timeoutMs={SwitchVerifyTimeoutMs}; retrying"
+                $"Did not detect {destination} after tapping boat elapsed={elapsedSeconds:0.0}s/{AppConstants.Timeout2Ms / 1000}s timeoutMs={AppConstants.TimeoutMs}; retrying"
             );
         }
 
@@ -252,30 +248,30 @@ internal sealed class VillageHandler(ElixirCartHandler elixirCart)
             ctx.Vision.TryMatch(boatSpec, frame, cancellationToken, out var boat) && boat is { } pos
         )
         {
-            ctx.Logger.Debug($"Tapping boat pos=({pos.X},{pos.Y}) delayMs={BoatTapDelayMs}");
+            ctx.Logger.Debug($"Tapping boat pos=({pos.X},{pos.Y}) delayMs={AppConstants.DelayMs}");
             await ctx
-                .Device.TapAsync(pos.X, pos.Y, BoatTapDelayMs, cancellationToken)
+                .Device.TapAsync(pos.X, pos.Y, AppConstants.DelayMs, cancellationToken)
                 .ConfigureAwait(false);
             MarkBoatTapped(Stopwatch.GetTimestamp());
-            return WorkflowEngine.PollMs;
+            return AppConstants.DelayMs;
         }
 
         var failureTicks = Stopwatch.GetTimestamp();
         if (RecordSwitchFailure(failureTicks) == BoatWaitResult.Exhausted)
         {
             ctx.Logger.Warn(
-                $"Failed to switch from {source} to {destination} within {SwitchTimeoutMs / 1000}s"
+                $"Failed to switch from {source} to {destination} within {AppConstants.Timeout2Ms / 1000}s"
             );
-            return 1000;
+            return AppConstants.Delay3Ms;
         }
 
         var missingElapsedSeconds = Stopwatch
             .GetElapsedTime(_switchStartedAt!.Value, failureTicks)
             .TotalSeconds;
         ctx.Logger.Warn(
-            $"Boat template not found in {source} elapsed={missingElapsedSeconds:0.0}s/{SwitchTimeoutMs / 1000}s; retrying"
+            $"Boat template not found in {source} elapsed={missingElapsedSeconds:0.0}s/{AppConstants.Timeout2Ms / 1000}s; retrying"
         );
-        return WorkflowEngine.PollMs;
+        return AppConstants.DelayMs;
     }
 
     private static async Task<bool> TryExitCavernAsync(
@@ -321,12 +317,12 @@ internal sealed class VillageHandler(ElixirCartHandler elixirCart)
         var targetY = tunnel.Y + Random.Shared.Next(offset.Y, offset.Bottom);
         ctx.Logger.Info("Exiting Builder Base cavern to main area");
         ctx.Logger.Debug(
-            $"tunnel={tunnelKind} match=({tunnel.X},{tunnel.Y}) tap=({targetX},{targetY}) offsetRect={offset.X},{offset.Y},{offset.Width}x{offset.Height} settleMs={SwitchSettleMs}"
+            $"tunnel={tunnelKind} match=({tunnel.X},{tunnel.Y}) tap=({targetX},{targetY}) offsetRect={offset.X},{offset.Y},{offset.Width}x{offset.Height} settleMs={AppConstants.Delay4Ms}"
         );
         await ctx
-            .Device.TapAsync(targetX, targetY, BoatTapDelayMs, cancellationToken)
+            .Device.TapAsync(targetX, targetY, AppConstants.DelayMs, cancellationToken)
             .ConfigureAwait(false);
-        await Vision.DelayAsync(SwitchSettleMs, cancellationToken).ConfigureAwait(false);
+        await Vision.DelayAsync(AppConstants.Delay4Ms, cancellationToken).ConfigureAwait(false);
         return true;
     }
 }
