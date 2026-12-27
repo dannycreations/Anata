@@ -19,7 +19,7 @@ internal sealed partial class BuilderBaseWorkflow
         public bool ZoomedOut { get; set; }
         public SceneryGeometry? Scenery { get; set; }
         public Stopwatch? SceneryTimer { get; set; }
-        public int SceneryPolls { get; set; }
+        public long SceneryLastLogMs { get; set; }
         public int DeployPass { get; set; }
         public string? FirstPassQuarter { get; set; }
         public bool MonitorLogged { get; set; }
@@ -252,7 +252,8 @@ internal sealed partial class BuilderBaseWorkflow
             }
 
             stage.SceneryTimer ??= Stopwatch.StartNew();
-            if (stage.SceneryTimer.ElapsedMilliseconds >= AppConstants.Timeout4Ms)
+            var sceneryTimer = stage.SceneryTimer;
+            if (sceneryTimer.ElapsedMilliseconds >= AppConstants.Timeout4Ms)
             {
                 var expected = string.Join('/', scenerySpecs.Select(spec => spec.Key));
                 ctx.Logger.Warn(
@@ -278,10 +279,11 @@ internal sealed partial class BuilderBaseWorkflow
                 return AppConstants.DelayMs;
             }
 
-            if (++stage.SceneryPolls % 10 == 0)
+            if (sceneryTimer.ElapsedMilliseconds - stage.SceneryLastLogMs >= AppConstants.Delay4Ms)
             {
+                stage.SceneryLastLogMs = sceneryTimer.ElapsedMilliseconds;
                 ctx.Logger.Debug(
-                    $"Still waiting for stage {currentStageNumber} scenery elapsed={stage.SceneryTimer.Elapsed.TotalSeconds:0.0}s expected=[{string.Join(',', scenerySpecs.Select(spec => spec.Key))}]"
+                    $"Still waiting for stage {currentStageNumber} scenery elapsed={sceneryTimer.Elapsed.TotalSeconds:0.0}s expected=[{string.Join(',', scenerySpecs.Select(spec => spec.Key))}]"
                 );
             }
 

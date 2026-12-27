@@ -11,9 +11,24 @@ internal static class BlueStacksWindow
 {
     private const string ControlClass = "BlueStacksApp";
 
-    private const int SwRestore = 9;
+    private const int SwShowNoActivate = 4;
 
-    private const uint SwpResizeFlags = 0x0002 | 0x0004 | 0x0010 | 0x0200 | 0x0400;
+    private const uint SwpNoSize = 0x0001;
+    private const uint SwpNoMove = 0x0002;
+    private const uint SwpNoZOrder = 0x0004;
+    private const uint SwpNoActivate = 0x0010;
+    private const uint SwpNoOwnerZOrder = 0x0200;
+    private const uint SwpNoSendChanging = 0x0400;
+
+    private const uint SwpResizeFlags =
+        SwpNoMove | SwpNoZOrder | SwpNoActivate | SwpNoOwnerZOrder | SwpNoSendChanging;
+    private const uint SwpBackgroundFlags =
+        SwpNoSize | SwpNoMove | SwpNoActivate | SwpNoOwnerZOrder;
+
+    private const uint LsfwLock = 1;
+    private const uint LsfwUnlock = 2;
+
+    private static readonly IntPtr HwndBottom = new(1);
 
     private static readonly IntPtr DpiAwarenessContextPerMonitorAwareV2 = new(-4);
 
@@ -90,7 +105,15 @@ internal static class BlueStacksWindow
     private static extern bool IsIconic(IntPtr handle);
 
     [DllImport("user32.dll")]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool IsWindowVisible(IntPtr handle);
+
+    [DllImport("user32.dll")]
     private static extern bool ShowWindow(IntPtr handle, int command);
+
+    [DllImport("user32.dll", SetLastError = true)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool LockSetForegroundWindow(uint lockCode);
 
     [DllImport("user32.dll")]
     private static extern bool SetWindowPos(
@@ -102,6 +125,85 @@ internal static class BlueStacksWindow
         int height,
         uint flags
     );
+
+    internal static bool LockForeground() => LockSetForegroundWindow(LsfwLock);
+
+    internal static void UnlockForeground() => LockSetForegroundWindow(LsfwUnlock);
+
+    internal static void SendInstanceWindowsToBackground(string instance, int launchedProcessId)
+    {
+        var normalized = instance.Trim();
+        var expectedTitle = normalized.Length > 0 ? $"BlueStacks5-{normalized}" : null;
+        var cachedProcessId = 0;
+        if (normalized.Length > 0)
+        {
+            lock (ProcessCacheLock)
+            {
+                if (ProcessCache.TryGetValue(normalized, out var cached))
+                {
+                    cachedProcessId = cached.ProcessId;
+                }
+            }
+        }
+
+        if (
+            cachedProcessId > 0
+            && cachedProcessId != launchedProcessId
+            && !IsPlayerProcessAlive(cachedProcessId)
+        )
+        {
+            cachedProcessId = 0;
+        }
+
+        var text = expectedTitle is not null ? new char[256] : [];
+        List<IntPtr>? windowsToLower = null;
+        EnumWindows(
+            (window, _) =>
+            {
+                if (!IsWindowVisible(window) || IsIconic(window))
+                {
+                    return true;
+                }
+
+                var matches = false;
+                if (launchedProcessId > 0 || cachedProcessId > 0)
+                {
+                    var threadId = GetWindowThreadProcessId(window, out var owner);
+                    matches =
+                        threadId != 0
+                        && (
+                            (launchedProcessId > 0 && owner == (uint)launchedProcessId)
+                            || (cachedProcessId > 0 && owner == (uint)cachedProcessId)
+                        );
+                }
+
+                if (!matches && expectedTitle is not null)
+                {
+                    var textLength = GetWindowText(window, text, text.Length);
+                    matches = TitleMatchesExpected(text.AsSpan(0, textLength), expectedTitle);
+                }
+
+                if (matches)
+                {
+                    windowsToLower ??= [];
+                    windowsToLower.Add(window);
+                }
+
+                return true;
+            },
+            IntPtr.Zero
+        );
+
+        if (windowsToLower is null)
+        {
+            return;
+        }
+
+        foreach (var window in windowsToLower)
+        {
+            SetWindowPos(window, HwndBottom, 0, 0, 0, 0, SwpBackgroundFlags);
+        }
+    }
 
     internal static bool TryGetClient(
         string instance,
@@ -376,7 +478,11 @@ internal static class BlueStacksWindow
             return;
         }
 
-        ShowWindow(hostWindow, SwRestore);
+        ShowWindow(hostWindow, SwShowNoActivate);
+        if (IsWindowVisible(hostWindow) && !IsIconic(hostWindow))
+        {
+            SetWindowPos(hostWindow, HwndBottom, 0, 0, 0, 0, SwpBackgroundFlags);
+        }
     }
 
     internal static bool ResizeWindow(IntPtr hostWindow, int width, int height)

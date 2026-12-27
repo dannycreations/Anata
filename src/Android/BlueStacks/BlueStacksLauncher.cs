@@ -12,8 +12,6 @@ internal sealed class BlueStacksLauncher(
     BlueStacksConfig configEditor
 )
 {
-    private const int LaunchLogEveryPolls = 10;
-
     private static readonly SemaphoreSlim LaunchGate = new(1, 1);
 
     public async Task<bool> EnsureRunningAsync(CancellationToken cancellationToken = default)
@@ -134,8 +132,7 @@ internal sealed class BlueStacksLauncher(
                     "Android boot",
                     timer,
                     cancellationToken,
-                    pollMs: AppConstants.Delay3Ms,
-                    logEveryPolls: 2
+                    pollMs: AppConstants.Delay3Ms
                 )
                 .ConfigureAwait(false)
         )
@@ -232,122 +229,156 @@ internal sealed class BlueStacksLauncher(
         logger.Debug(
             $"Launching exe='{config.EmulatorPath}' args='--instance {config.EmulatorInstance}' timeoutMs={AppConstants.Timeout5Ms}"
         );
-        using var launchedProcess = ProcessRunner.StartUnredirected(
-            config.EmulatorPath,
-            ["--instance", config.EmulatorInstance]
-        );
 
-        // Both waits share this timer: window and ADB together must finish within Timeout5Ms.
-        var timer = Stopwatch.StartNew();
-        var exitedWithError = false;
-        var warnedEarlyExit = false;
-        var windowReady = await WaitUntilAsync(
-                () =>
-                {
-                    if (BlueStacksWindow.TryGetClient(config.EmulatorInstance, out _, out _, out _))
-                    {
-                        return Task.FromResult(true);
-                    }
+        var foregroundLocked = BlueStacksWindow.LockForeground();
+        try
+        {
+            using var launchedProcess = ProcessRunner.StartInBackground(
+                config.EmulatorPath,
+                ["--instance", config.EmulatorInstance]
+            );
 
-                    if (launchedProcess.HasExited)
+            // Both waits share this timer: window and ADB together must finish within Timeout5Ms.
+            var timer = Stopwatch.StartNew();
+            var exitedWithError = false;
+            var warnedEarlyExit = false;
+            var windowReady = await WaitUntilAsync(
+                    () =>
                     {
-                        var exitCode = launchedProcess.ExitCode;
-                        if (exitCode != 0)
+                        var windowFound = BlueStacksWindow.TryGetClient(
+                            config.EmulatorInstance,
+                            out _,
+                            out _,
+                            out _
+                        );
+                        BlueStacksWindow.SendInstanceWindowsToBackground(
+                            config.EmulatorInstance,
+                            launchedProcess.ProcessId
+                        );
+                        if (windowFound)
                         {
-                            logger.Error(
-                                $"BlueStacks launcher exited with error instance='{config.EmulatorInstance}' exit={exitCode}"
-                            );
-                            exitedWithError = true;
                             return Task.FromResult(true);
                         }
 
-                        if (!warnedEarlyExit)
+                        if (launchedProcess.HasExited)
                         {
-                            warnedEarlyExit = true;
-                            logger.Warn(
-                                $"BlueStacks launcher exited early (exit=0) before window appeared instance='{config.EmulatorInstance}'; continuing to wait up to {AppConstants.Timeout5Ms / 1000}s"
-                            );
+                            var exitCode = launchedProcess.ExitCode;
+                            if (exitCode != 0)
+                            {
+                                logger.Error(
+                                    $"BlueStacks launcher exited with error instance='{config.EmulatorInstance}' exit={exitCode}"
+                                );
+                                exitedWithError = true;
+                                return Task.FromResult(true);
+                            }
+
+                            if (!warnedEarlyExit)
+                            {
+                                warnedEarlyExit = true;
+                                logger.Warn(
+                                    $"BlueStacks launcher exited early (exit=0) before window appeared instance='{config.EmulatorInstance}'; continuing to wait up to {AppConstants.Timeout5Ms / 1000}s"
+                                );
+                            }
                         }
-                    }
 
-                    return Task.FromResult(false);
-                },
-                "emulator window",
-                timer,
-                cancellationToken
-            )
-            .ConfigureAwait(false);
-        if (!windowReady)
-        {
-            try
+                        return Task.FromResult(false);
+                    },
+                    "emulator window",
+                    timer,
+                    cancellationToken,
+                    pollMs: AppConstants.DelayMs
+                )
+                .ConfigureAwait(false);
+            if (!windowReady)
             {
-                var pids = BlueStacksWindow.FindInstanceProcessIds(config.EmulatorInstance);
-                logger.Debug(
-                    $"Window wait timeout snapshot instance='{config.EmulatorInstance}' matchingPids=[{string.Join(", ", pids)}]"
-                );
+                try
+                {
+                    var pids = BlueStacksWindow.FindInstanceProcessIds(config.EmulatorInstance);
+                    logger.Debug(
+                        $"Window wait timeout snapshot instance='{config.EmulatorInstance}' matchingPids=[{string.Join(", ", pids)}]"
+                    );
+                }
+                catch (Exception ex)
+                {
+                    logger.Debug(
+                        $"Could not enumerate BlueStacks processes on timeout err='{ex.GetType().Name}: {ex.Message}'"
+                    );
+                }
+                return false;
             }
-            catch (Exception ex)
+            if (exitedWithError)
             {
-                logger.Debug(
-                    $"Could not enumerate BlueStacks processes on timeout err='{ex.GetType().Name}: {ex.Message}'"
-                );
+                return false;
             }
-            return false;
-        }
-        if (exitedWithError)
-        {
-            return false;
-        }
 
-        if (
-            !await WaitUntilAsync(
-                    async () =>
-                    {
-                        if (
-                            !await TryProbeAsync(
-                                    async attemptTimeoutMs =>
-                                    {
-                                        await device
-                                            .ConnectAsync(attemptTimeoutMs, cancellationToken)
-                                            .ConfigureAwait(false);
-                                        return true;
-                                    },
+            if (
+                !await WaitUntilAsync(
+                        async () =>
+                        {
+                            BlueStacksWindow.SendInstanceWindowsToBackground(
+                                config.EmulatorInstance,
+                                launchedProcess.ProcessId
+                            );
+                            if (
+                                !await TryProbeAsync(
+                                        async attemptTimeoutMs =>
+                                        {
+                                            await device
+                                                .ConnectAsync(attemptTimeoutMs, cancellationToken)
+                                                .ConfigureAwait(false);
+                                            return true;
+                                        },
+                                        timer,
+                                        AppConstants.Timeout5Ms,
+                                        AppConstants.Timeout3Ms,
+                                        "ADB connect",
+                                        cancellationToken
+                                    )
+                                    .ConfigureAwait(false)
+                            )
+                            {
+                                return false;
+                            }
+
+                            return await TryProbeAsync(
+                                    attemptTimeoutMs =>
+                                        device.IsConnectedAsync(
+                                            attemptTimeoutMs,
+                                            cancellationToken
+                                        ),
                                     timer,
                                     AppConstants.Timeout5Ms,
-                                    AppConstants.Timeout3Ms,
-                                    "ADB connect",
+                                    AppConstants.TimeoutMs,
+                                    "ADB connection check",
                                     cancellationToken
                                 )
-                                .ConfigureAwait(false)
-                        )
-                        {
-                            return false;
-                        }
+                                .ConfigureAwait(false);
+                        },
+                        "ADB connection",
+                        timer,
+                        cancellationToken
+                    )
+                    .ConfigureAwait(false)
+            )
+            {
+                return false;
+            }
 
-                        return await TryProbeAsync(
-                                attemptTimeoutMs =>
-                                    device.IsConnectedAsync(attemptTimeoutMs, cancellationToken),
-                                timer,
-                                AppConstants.Timeout5Ms,
-                                AppConstants.TimeoutMs,
-                                "ADB connection check",
-                                cancellationToken
-                            )
-                            .ConfigureAwait(false);
-                    },
-                    "ADB connection",
-                    timer,
-                    cancellationToken
-                )
-                .ConfigureAwait(false)
-        )
-        {
-            return false;
+            BlueStacksWindow.SendInstanceWindowsToBackground(
+                config.EmulatorInstance,
+                launchedProcess.ProcessId
+            );
+            logger.Info($"Connected to BlueStacks instance '{config.EmulatorInstance}'");
+            logger.Debug($"Window and ADB ready elapsed={timer.Elapsed.TotalSeconds:0.0}s");
+            return true;
         }
-
-        logger.Info($"Connected to BlueStacks instance '{config.EmulatorInstance}'");
-        logger.Debug($"Window and ADB ready elapsed={timer.Elapsed.TotalSeconds:0.0}s");
-        return true;
+        finally
+        {
+            if (foregroundLocked)
+            {
+                BlueStacksWindow.UnlockForeground();
+            }
+        }
     }
 
     private async Task<bool> WaitUntilAsync(
@@ -356,25 +387,25 @@ internal sealed class BlueStacksLauncher(
         Stopwatch timer,
         CancellationToken cancellationToken,
         int pollMs = AppConstants.Delay3Ms,
-        int timeoutMs = AppConstants.Timeout5Ms,
-        int logEveryPolls = LaunchLogEveryPolls
+        int timeoutMs = AppConstants.Timeout5Ms
     )
     {
-        var pollCount = 0;
+        var lastLogMs = timer.ElapsedMilliseconds;
         while (!await isReady().ConfigureAwait(false))
         {
             if (timer.ElapsedMilliseconds >= timeoutMs)
             {
                 logger.Error(
-                    $"Timed out waiting for {description} elapsed={timer.Elapsed.TotalSeconds:0.0}s limit={timeoutMs / 1000.0:0.0}s polls={pollCount}"
+                    $"Timed out waiting for {description} elapsed={timer.Elapsed.TotalSeconds:0.0}s limit={timeoutMs / 1000.0:0.0}s"
                 );
                 return false;
             }
 
-            if (++pollCount % logEveryPolls == 0)
+            if (timer.ElapsedMilliseconds - lastLogMs >= AppConstants.Delay4Ms)
             {
+                lastLogMs = timer.ElapsedMilliseconds;
                 logger.Debug(
-                    $"Still waiting for {description} elapsed={timer.Elapsed.TotalSeconds:0.0}s polls={pollCount}"
+                    $"Still waiting for {description} elapsed={timer.Elapsed.TotalSeconds:0.0}s"
                 );
             }
 
