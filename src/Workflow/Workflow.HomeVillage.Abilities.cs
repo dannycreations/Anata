@@ -177,7 +177,7 @@ internal sealed partial class HomeVillageWorkflow
             }
 
             heroFrame = postFrame!;
-            if (Vision.MatchPixels(heroFrame, ScreenCatalog.EndBattleScene))
+            if (Vision.MatchPixels(heroFrame, ScreenCatalog.EndBattlePopup))
             {
                 battle.EndBattleFrame = heroFrame;
                 return true;
@@ -462,7 +462,7 @@ internal sealed partial class HomeVillageWorkflow
                 .ConfigureAwait(false);
             if (optionsResult.Outcome == BattleOptionsOutcome.None)
             {
-                if (Vision.MatchPixels(captured, ScreenCatalog.EndBattleScene))
+                if (Vision.MatchPixels(captured, ScreenCatalog.EndBattlePopup))
                 {
                     battle.EndBattleFrame = captured;
                     return (null, true, popupStartedAt);

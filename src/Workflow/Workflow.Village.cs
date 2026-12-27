@@ -25,8 +25,8 @@ internal sealed class VillageHandler(ElixirCartHandler elixirCart)
     public void Register(WorkflowEngine engine)
     {
         engine.Register(
-            new ScreenRule(
-                "HomeVillageScreen",
+            new(
+                nameof(ScreenCatalog.HomeVillageScreen),
                 WorkflowPriority.Village,
                 ctx =>
                     !Vision.MatchPixels(ctx.Frame, ScreenCatalog.EndBattleButton)
@@ -35,8 +35,8 @@ internal sealed class VillageHandler(ElixirCartHandler elixirCart)
             )
         );
         engine.Register(
-            new ScreenRule(
-                "BuilderBaseScreen",
+            new(
+                nameof(ScreenCatalog.BuilderBaseScreen),
                 WorkflowPriority.Village,
                 ctx =>
                     !Vision.MatchPixels(ctx.Frame, ScreenCatalog.BBEndBattleButton)

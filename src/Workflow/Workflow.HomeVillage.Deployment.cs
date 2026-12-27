@@ -309,7 +309,7 @@ internal sealed partial class HomeVillageWorkflow
         ImageFrame? capturedFrame = null;
         if (ctx.Config.BattleOptionsMonitoring)
         {
-            // Capture once so popup handling, EndBattleScene detection, due hero checks,
+            // Capture once so popup handling, EndBattlePopup detection, due hero checks,
             // and a clean page-0 bar scan can share the same frame instead of re-capturing.
             capturedFrame = await ctx.Vision.CaptureAsync(cancellationToken).ConfigureAwait(false);
             var optionsResult = await _battleOptions
@@ -327,7 +327,7 @@ internal sealed partial class HomeVillageWorkflow
 
             if (optionsResult.Outcome == BattleOptionsOutcome.None)
             {
-                if (Vision.MatchPixels(capturedFrame, ScreenCatalog.EndBattleScene))
+                if (Vision.MatchPixels(capturedFrame, ScreenCatalog.EndBattlePopup))
                 {
                     battle.EndBattleFrame = capturedFrame;
                     return true;
@@ -596,6 +596,17 @@ internal sealed partial class HomeVillageWorkflow
             return 0;
         }
 
+        var stopReason =
+            ctx.Config.StopAtkTwoStars && HasTwoStars() ? "2 stars reached"
+            : ctx.Config.StopAtkOneStar && HasOneStar() ? "1 star reached"
+            : ctx.Config.StopAtkPctHigherEnable && damage > ctx.Config.StopAtkPctHigherAmt
+                ? $"damage>{ctx.Config.StopAtkPctHigherAmt}%"
+            : null;
+        if (stopReason is not null)
+        {
+            return RequestEarlyEnd(ctx, battle, $"Stopping deployment ({stopReason})");
+        }
+
         if (ctx.Config.StopAtkNoResources && expensiveDue)
         {
             var battleGold = Reader.ReadLoot(
@@ -630,17 +641,6 @@ internal sealed partial class HomeVillageWorkflow
                     }
                 }
             }
-        }
-
-        var stopReason =
-            ctx.Config.StopAtkTwoStars && HasTwoStars() ? "2 stars reached"
-            : ctx.Config.StopAtkOneStar && HasOneStar() ? "1 star reached"
-            : ctx.Config.StopAtkPctHigherEnable && damage > ctx.Config.StopAtkPctHigherAmt
-                ? $"damage>{ctx.Config.StopAtkPctHigherAmt}%"
-            : null;
-        if (stopReason is not null)
-        {
-            return RequestEarlyEnd(ctx, battle, $"Stopping deployment ({stopReason})");
         }
 
         var remainingMs =
@@ -1966,7 +1966,7 @@ internal sealed partial class HomeVillageWorkflow
             );
         }
 
-        if (Vision.MatchPixels(liveFrame, ScreenCatalog.EndBattleScene))
+        if (Vision.MatchPixels(liveFrame, ScreenCatalog.EndBattlePopup))
         {
             battle.EndBattleFrame = liveFrame;
             return (LiveSyncOutcome.Aborted, preferredSlotCenter, missingSlotSince);

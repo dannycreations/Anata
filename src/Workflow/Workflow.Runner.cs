@@ -190,8 +190,8 @@ internal static class WorkflowRunner
         ObstacleHandler.Register(engine);
         chests.Register(engine);
         network.Register(engine);
-        battleOptions.Register(engine);
         elixirCart.Register(engine);
+        battleOptions.Register(engine);
         EndBattleHandler.Register(engine);
         homeVillage.Register(engine);
         builderBaseWorkflow.Register(engine);

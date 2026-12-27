@@ -13,8 +13,8 @@ internal sealed class NetworkHandler
     public void Register(WorkflowEngine engine)
     {
         engine.Register(
-            new ScreenRule(
-                "NetworkConnection",
+            new(
+                nameof(ScreenCatalog.NetworkConnection),
                 WorkflowPriority.Network,
                 ctx => Vision.MatchPixels(ctx.Frame, ScreenCatalog.NetworkConnection),
                 HandleReconnectAsync

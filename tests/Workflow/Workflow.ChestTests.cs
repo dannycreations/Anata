@@ -11,20 +11,20 @@ public sealed class WorkflowChestTests
     {
         yield return
         [
-            "StarBonusClaimButton",
-            ScreenCatalog.StarBonusClaimButton,
+            "StarBonusWindow",
+            ScreenCatalog.StarBonusWindow,
             ScreenCatalog.SnackPackScreen,
         ];
         yield return
         [
-            "SnackPackRewardButton",
-            ScreenCatalog.SnackPackRewardButton,
+            "SnackPackRewardScreen",
+            ScreenCatalog.SnackPackRewardScreen,
             ScreenCatalog.SnackPackScreen,
         ];
         yield return
         [
-            "TreasureChestRewardButton",
-            ScreenCatalog.TreasureChestRewardButton,
+            "TreasureChestRewardScreen",
+            ScreenCatalog.TreasureChestRewardScreen,
             ScreenCatalog.TreasureChestScreen,
         ];
     }

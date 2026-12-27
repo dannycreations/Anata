@@ -58,8 +58,8 @@ internal sealed partial class BuilderBaseWorkflow
     public void Register(WorkflowEngine engine)
     {
         engine.Register(
-            new ScreenRule(
-                "BBSecondStage",
+            new(
+                nameof(ScreenCatalog.BBSecondStage),
                 WorkflowPriority.Battle,
                 ctx =>
                     ctx.BuilderBase
@@ -70,8 +70,8 @@ internal sealed partial class BuilderBaseWorkflow
             )
         );
         engine.Register(
-            new ScreenRule(
-                "BBBattleScreen",
+            new(
+                nameof(ScreenCatalog.BBBattleScreen),
                 WorkflowPriority.Battle,
                 ctx =>
                     ctx.BuilderBase
@@ -86,8 +86,8 @@ internal sealed partial class BuilderBaseWorkflow
             )
         );
         engine.Register(
-            new ScreenRule(
-                "BBFindNowButton",
+            new(
+                nameof(ScreenCatalog.BBFindNowButton),
                 WorkflowPriority.Navigation,
                 ctx =>
                     ctx.BuilderBase
@@ -97,8 +97,8 @@ internal sealed partial class BuilderBaseWorkflow
             )
         );
         engine.Register(
-            new ScreenRule(
-                "BBFindNowButtonUnavailable",
+            new(
+                nameof(ScreenCatalog.BBFindNowButtonUnavailable),
                 WorkflowPriority.Navigation,
                 ctx =>
                     ctx.BuilderBase

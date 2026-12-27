@@ -190,24 +190,6 @@ internal static partial class ScreenCatalog
             new PixelPoint(9, 0, third, 15),
         ]);
 
-    public static readonly VisionSpec GemWindow = new(
-        Pixels:
-        [
-            new([
-                new PixelPoint(608, 241, 0xFF7880, 15),
-                new PixelPoint(640, 241, 0xFF8188, 15),
-                new PixelPoint(605, 278, 0xD7363D, 15),
-                new PixelPoint(643, 278, 0xD6343A, 15),
-            ]),
-            new([
-                new PixelPoint(462, 428, 0xA6DA4D, 15),
-                new PixelPoint(466, 434, 0xE3FB87, 15),
-                new PixelPoint(472, 445, 0xD6FB76, 15),
-            ]),
-        ],
-        Click: new(new Rectangle(605, 241, 39, 39))
-    );
-
     public static readonly VisionSpec BattleButton = new(
         Pixels:
         [
@@ -360,7 +342,7 @@ internal static partial class ScreenCatalog
         Click: new(new Rectangle(452, 412, 163, 63))
     );
 
-    public static readonly VisionSpec EndBattleScene = new(
+    public static readonly VisionSpec EndBattlePopup = new(
         Pixels:
         [
             new([
@@ -373,7 +355,7 @@ internal static partial class ScreenCatalog
         Click: new(new Rectangle(364, 567, 133, 51))
     );
 
-    public static readonly VisionSpec BBEndBattleScene = new(
+    public static readonly VisionSpec BBEndBattlePopup = new(
         Pixels:
         [
             new([
@@ -612,6 +594,49 @@ internal static partial class ScreenCatalog
 
     public static readonly VisionSpec TunnelBB = new(Templates: [new("TunnelBB")]);
 
+    public static readonly VisionSpec ErrorDialog = new(
+        Pixels:
+        [
+            new([
+                new PixelRectangle(230, 292, 391, 16, 0x424242, 10, 4500),
+                new PixelRectangle(170, 408, 171, 18, 0x80CBC4, 40, 40),
+            ]),
+        ]
+    );
+
+    public static readonly VisionSpec NetworkConnection = new(
+        Pixels:
+        [
+            new([new PixelPoint(423, 346, 0x9A4E00, 10), new PixelPoint(433, 352, 0x150B00, 19)]),
+            new([new PixelPoint(420, 329, 0xFF8800, 10), new PixelPoint(438, 335, 0x2F1800, 31)]),
+            new([new PixelPoint(417, 311, 0xF27900, 18), new PixelPoint(441, 317, 0x2C1600, 28)]),
+            new([
+                new PixelRectangle(408, 342, 40, 16, 0xFF7824, 32, 12),
+                new PixelRectangle(408, 374, 40, 18, 0xFF7824, 32, 25),
+                new PixelRectangle(398, 355, 16, 23, 0xFF7824, 32, 25),
+                new PixelRectangle(444, 355, 17, 23, 0xFF7824, 32, 20),
+            ]),
+        ]
+    );
+
+    public static readonly VisionSpec GemWindow = new(
+        Pixels:
+        [
+            new([
+                new PixelPoint(608, 241, 0xFF7880, 15),
+                new PixelPoint(640, 241, 0xFF8188, 15),
+                new PixelPoint(605, 278, 0xD7363D, 15),
+                new PixelPoint(643, 278, 0xD6343A, 15),
+            ]),
+            new([
+                new PixelPoint(462, 428, 0xA6DA4D, 15),
+                new PixelPoint(466, 434, 0xE3FB87, 15),
+                new PixelPoint(472, 445, 0xD6FB76, 15),
+            ]),
+        ],
+        Click: new(new Rectangle(605, 241, 39, 39))
+    );
+
     public static readonly VisionSpec ChatWindow = new(
         Pixels:
         [
@@ -666,7 +691,7 @@ internal static partial class ScreenCatalog
         Click: new(new Rectangle(363, 517, 134, 36))
     );
 
-    public static readonly VisionSpec RaidWeekend = new(
+    public static readonly VisionSpec RaidWeekendWindow = new(
         Pixels:
         [
             new([
@@ -678,7 +703,7 @@ internal static partial class ScreenCatalog
         Click: new(new Rectangle(792, 84, 32, 29))
     );
 
-    public static readonly VisionSpec LeagueOverview = new(
+    public static readonly VisionSpec LeagueOverviewWindow = new(
         Pixels:
         [
             new([
@@ -691,32 +716,7 @@ internal static partial class ScreenCatalog
         Click: new(new Rectangle(782, 180, 21, 23))
     );
 
-    public static readonly VisionSpec ErrorDialog = new(
-        Pixels:
-        [
-            new([
-                new PixelRectangle(230, 292, 391, 16, 0x424242, 10, 4500),
-                new PixelRectangle(170, 408, 171, 18, 0x80CBC4, 40, 40),
-            ]),
-        ]
-    );
-
-    public static readonly VisionSpec NetworkConnection = new(
-        Pixels:
-        [
-            new([new PixelPoint(423, 346, 0x9A4E00, 10), new PixelPoint(433, 352, 0x150B00, 19)]),
-            new([new PixelPoint(420, 329, 0xFF8800, 10), new PixelPoint(438, 335, 0x2F1800, 31)]),
-            new([new PixelPoint(417, 311, 0xF27900, 18), new PixelPoint(441, 317, 0x2C1600, 28)]),
-            new([
-                new PixelRectangle(408, 342, 40, 16, 0xFF7824, 32, 12),
-                new PixelRectangle(408, 374, 40, 18, 0xFF7824, 32, 25),
-                new PixelRectangle(398, 355, 16, 23, 0xFF7824, 32, 25),
-                new PixelRectangle(444, 355, 17, 23, 0xFF7824, 32, 20),
-            ]),
-        ]
-    );
-
-    public static readonly VisionSpec StarBonusClaimButton = new(
+    public static readonly VisionSpec StarBonusWindow = new(
         Pixels:
         [
             new([
@@ -728,7 +728,7 @@ internal static partial class ScreenCatalog
         Click: new(new Rectangle(353, 514, 155, 51))
     );
 
-    public static readonly VisionSpec BBStarBonusClaimButton = new(
+    public static readonly VisionSpec BBStarBonusWindow = new(
         Pixels:
         [
             new([
@@ -752,7 +752,7 @@ internal static partial class ScreenCatalog
         Click: new(new Rectangle(340, 288, 175, 140), 0)
     );
 
-    public static readonly VisionSpec SnackPackRewardButton = new(
+    public static readonly VisionSpec SnackPackRewardScreen = new(
         Pixels:
         [
             new([
@@ -777,7 +777,7 @@ internal static partial class ScreenCatalog
         Click: new(new Rectangle(364, 337, 126, 96), 0)
     );
 
-    public static readonly VisionSpec TreasureChestRewardButton = new(
+    public static readonly VisionSpec TreasureChestRewardScreen = new(
         Pixels:
         [
             new([

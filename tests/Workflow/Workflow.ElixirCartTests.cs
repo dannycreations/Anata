@@ -54,7 +54,7 @@ public sealed class WorkflowElixirCartTests
             ScreenCatalog.BBElixirCartCollectButton
         );
         Assert.NotNull(collect);
-        Assert.Equal("BBElixirCartCollectButton", collect.Name);
+        Assert.Equal(nameof(ScreenCatalog.BBElixirCartCollectButton), collect.Name);
         WorkflowTestHarness.AssertTappedClickTarget(
             ScreenCatalog.BBElixirCartCollectButton.Click!,
             harness.Taps[0]
@@ -65,7 +65,7 @@ public sealed class WorkflowElixirCartTests
             ScreenCatalog.BBElixirCartCollectButton
         );
         Assert.NotNull(close);
-        Assert.Equal("BBElixirCartCloseAfterClaim", close.Name);
+        Assert.Equal(nameof(ScreenCatalog.BBElixirCartWindow), close.Name);
         WorkflowTestHarness.AssertTappedClickTarget(
             ScreenCatalog.BBElixirCartWindow.Click!,
             harness.Taps[1]
@@ -84,7 +84,7 @@ public sealed class WorkflowElixirCartTests
             ScreenCatalog.BBElixirCartCollectButtonUnavailable
         );
         Assert.NotNull(empty);
-        Assert.Equal("BBElixirCartCollectButtonUnavailable", empty.Name);
+        Assert.Equal(nameof(ScreenCatalog.BBElixirCartCollectButtonUnavailable), empty.Name);
         WorkflowTestHarness.AssertTappedClickTarget(
             ScreenCatalog.BBElixirCartWindow.Click!,
             harness.Taps[0]
@@ -92,7 +92,7 @@ public sealed class WorkflowElixirCartTests
 
         var (fallback, _) = await harness.StepAsync(ScreenCatalog.BBElixirCartWindow);
         Assert.NotNull(fallback);
-        Assert.Equal("BBElixirCartWindow", fallback.Name);
+        Assert.Equal(nameof(ScreenCatalog.BBElixirCartWindow), fallback.Name);
         WorkflowTestHarness.AssertTappedClickTarget(
             ScreenCatalog.BBElixirCartWindow.Click!,
             harness.Taps[1]

@@ -5,59 +5,80 @@ namespace Anata.Workflow;
 
 internal static class ObstacleHandler
 {
-    private sealed record SimplePopupRule(string Name, VisionSpec Spec, string LogMessage);
+    private sealed record SimpleModalRule(
+        string Name,
+        VisionSpec Spec,
+        string LogMessage,
+        WorkflowPriority Priority = WorkflowPriority.Modal
+    );
 
-    private static readonly SimplePopupRule[] FatalRules =
+    private static readonly SimpleModalRule[] FatalRules =
     [
-        new("ErrorDialog", ScreenCatalog.ErrorDialog, "ErrorDialog detected; restarting the game"),
         new(
-            "UnableToAttackVillage",
+            nameof(ScreenCatalog.ErrorDialog),
+            ScreenCatalog.ErrorDialog,
+            "ErrorDialog detected; restarting the game"
+        ),
+        new(
+            nameof(ScreenCatalog.UnableToAttackVillage),
             ScreenCatalog.UnableToAttackVillage,
             "UnableToAttackVillage banner detected; restarting the game"
         ),
     ];
 
-    private static readonly SimplePopupRule[] ModalRules =
+    private static readonly SimpleModalRule[] ModalRules =
     [
-        new("WelcomeBackWindow", ScreenCatalog.WelcomeBackWindow, "Closing Welcome Back popup"),
         new(
-            "ItemsDeliveredWindow",
-            ScreenCatalog.ItemsDeliveredWindow,
-            "Closing Items Delivered popup"
+            nameof(ScreenCatalog.GemWindow),
+            ScreenCatalog.GemWindow,
+            "Closing gem window",
+            WorkflowPriority.Early
         ),
-        new("OffersWindow", ScreenCatalog.OffersWindow, "Closing Offers dialog"),
-        new("ChatWindow", ScreenCatalog.ChatWindow, "Closing chat window"),
-        new("RaidWeekend", ScreenCatalog.RaidWeekend, "Closing Raid Weekend results"),
-        new("LeagueOverview", ScreenCatalog.LeagueOverview, "Closing League Overview results"),
         new(
-            "BBStarBonusClaimButton",
-            ScreenCatalog.BBStarBonusClaimButton,
-            "Claiming Builder Base Star Bonus"
+            nameof(ScreenCatalog.WelcomeBackWindow),
+            ScreenCatalog.WelcomeBackWindow,
+            "Closing Welcome Back window"
+        ),
+        new(
+            nameof(ScreenCatalog.ItemsDeliveredWindow),
+            ScreenCatalog.ItemsDeliveredWindow,
+            "Closing Items Delivered window"
+        ),
+        new(
+            nameof(ScreenCatalog.OffersWindow),
+            ScreenCatalog.OffersWindow,
+            "Closing Offers window"
+        ),
+        new(nameof(ScreenCatalog.ChatWindow), ScreenCatalog.ChatWindow, "Closing chat window"),
+        new(
+            nameof(ScreenCatalog.RaidWeekendWindow),
+            ScreenCatalog.RaidWeekendWindow,
+            "Closing Raid Weekend results"
+        ),
+        new(
+            nameof(ScreenCatalog.LeagueOverviewWindow),
+            ScreenCatalog.LeagueOverviewWindow,
+            "Closing League Overview results"
+        ),
+        new(
+            nameof(ScreenCatalog.BBStarBonusWindow),
+            ScreenCatalog.BBStarBonusWindow,
+            "Claiming Star Bonus reward"
         ),
         // Checked last in Modal because MainGrayed only samples 3 edge pixels.
-        new("MainGrayed", ScreenCatalog.MainGrayed, "Dismissing grayed overlay"),
+        new(
+            nameof(ScreenCatalog.MainGrayed),
+            ScreenCatalog.MainGrayed,
+            "Dismissing grayed overlay"
+        ),
     ];
 
     public static void Register(WorkflowEngine engine)
     {
-        engine.Register(
-            new ScreenRule(
-                "GemWindow",
-                WorkflowPriority.Early,
-                ctx => Vision.MatchPixels(ctx.Frame, ScreenCatalog.GemWindow),
-                async (ctx, ct) =>
-                {
-                    await ctx.Vision.ClickAsync(ScreenCatalog.GemWindow, ct).ConfigureAwait(false);
-                    ctx.Logger.Info("Closing gem window");
-                    return 0;
-                }
-            )
-        );
-
         foreach (var rule in FatalRules)
         {
             engine.Register(
-                new ScreenRule(
+                new(
                     rule.Name,
                     WorkflowPriority.Fatal,
                     ctx => Vision.MatchPixels(ctx.Frame, rule.Spec),
@@ -74,9 +95,9 @@ internal static class ObstacleHandler
         foreach (var rule in ModalRules)
         {
             engine.Register(
-                new ScreenRule(
+                new(
                     rule.Name,
-                    WorkflowPriority.Modal,
+                    rule.Priority,
                     ctx => Vision.MatchPixels(ctx.Frame, rule.Spec),
                     async (ctx, ct) =>
                     {

@@ -72,14 +72,14 @@ public sealed class WorkflowBuilderBaseTests
             harness.Match(ScreenCatalog.BBEndBattleButton, ScreenCatalog.EndBattleOkayButton)?.Name
         );
 
-        // BBEndBattleScene preempts BBBattleScreen, and BattleOptionsPopup preempts BBEndBattleScene.
+        // BBEndBattlePopup preempts BBBattleScreen, and BattleOptionsPopup preempts BBEndBattlePopup.
         Assert.Equal(
-            "BBEndBattleScene",
-            harness.Match(ScreenCatalog.BBBattleScreen, ScreenCatalog.BBEndBattleScene)?.Name
+            "BBEndBattlePopup",
+            harness.Match(ScreenCatalog.BBBattleScreen, ScreenCatalog.BBEndBattlePopup)?.Name
         );
         Assert.Equal(
             "BattleOptionsPopup",
-            harness.Match(ScreenCatalog.BBEndBattleScene, ScreenCatalog.BattleOptionsPopup)?.Name
+            harness.Match(ScreenCatalog.BBEndBattlePopup, ScreenCatalog.BattleOptionsPopup)?.Name
         );
     }
 

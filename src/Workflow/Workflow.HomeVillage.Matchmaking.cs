@@ -1,5 +1,6 @@
 using System.Diagnostics;
 using System.Drawing;
+using System.Globalization;
 using Anata.Catalog;
 using Anata.Core;
 
@@ -26,7 +27,7 @@ internal sealed partial class HomeVillageWorkflow
     private void RegisterMatchmaking(WorkflowEngine engine)
     {
         engine.Register(
-            new ScreenRule(
+            new(
                 "HomeVillageScouting",
                 WorkflowPriority.Battle,
                 ctx =>
@@ -39,8 +40,8 @@ internal sealed partial class HomeVillageWorkflow
             )
         );
         engine.Register(
-            new ScreenRule(
-                "SearchingForOpponents",
+            new(
+                nameof(ScreenCatalog.SearchingForOpponents),
                 WorkflowPriority.Waiting,
                 ctx =>
                     !ctx.BuilderBase
@@ -49,8 +50,8 @@ internal sealed partial class HomeVillageWorkflow
             )
         );
         engine.Register(
-            new ScreenRule(
-                "ArmyAttackButton",
+            new(
+                nameof(ScreenCatalog.ArmyAttackButton),
                 WorkflowPriority.Navigation,
                 ctx =>
                     !ctx.BuilderBase
@@ -59,8 +60,8 @@ internal sealed partial class HomeVillageWorkflow
             )
         );
         engine.Register(
-            new ScreenRule(
-                "FindMatchButton",
+            new(
+                nameof(ScreenCatalog.FindMatchButton),
                 WorkflowPriority.Navigation,
                 ctx =>
                     !ctx.BuilderBase
@@ -69,8 +70,8 @@ internal sealed partial class HomeVillageWorkflow
             )
         );
         engine.Register(
-            new ScreenRule(
-                "FindMatchButtonUnavailable",
+            new(
+                nameof(ScreenCatalog.FindMatchButtonUnavailable),
                 WorkflowPriority.Navigation,
                 ctx =>
                     !ctx.BuilderBase
@@ -254,13 +255,23 @@ internal sealed partial class HomeVillageWorkflow
                 liveMinDark
             );
 
-        var collectorStats = (Matched: 0, Filled: 0, Excluded: 0, Levels: 0);
+        var collectorStats = (Matched: 0, Filled: 0, Excluded: 0, Levels: (int?)0);
         var isDeadBase = false;
         if (aimDeadBase || aimLiveBase)
         {
-            collectorStats = CountMatchingCollectors(ctx, frame, cancellationToken);
+            collectorStats = CountMatchingCollectors(
+                ctx,
+                frame,
+                minimumCollectors,
+                cancellationToken
+            );
             isDeadBase = collectorStats.Matched >= minimumCollectors;
         }
+
+        var collectorNote =
+            aimDeadBase || aimLiveBase
+                ? $" aimDead={aimDeadBase} aimLive={aimLiveBase} collectors={collectorStats.Matched}/{minimumCollectors} filled={collectorStats.Filled} excluded={collectorStats.Excluded} levels={collectorStats.Levels?.ToString(CultureInfo.InvariantCulture) ?? "skipped"}"
+                : string.Empty;
 
         var matchDeadBase = aimDeadBase && isDeadBase;
         var matchLiveBase = aimLiveBase && !isDeadBase;
@@ -268,19 +279,15 @@ internal sealed partial class HomeVillageWorkflow
         {
             var baseLabel = matchLiveBase ? "Live Base" : "Dead Base";
             ctx.Logger.Info($"Matched {baseLabel} #{_searchCount}");
-            ctx.Logger.Debug(
-                $"G={gold} E={elixir} DE={dark} aimDead={aimDeadBase} aimLive={aimLiveBase} collectors={collectorStats.Matched}/{minimumCollectors} filled={collectorStats.Filled} excluded={collectorStats.Excluded} levels={collectorStats.Levels}"
-            );
+            ctx.Logger.Debug($"G={gold} E={elixir} DE={dark}{collectorNote}");
             _baseAccepted = true;
             ResetMatchmakingWait();
             return 0;
         }
 
-        var rejectNote =
-            aimDeadBase || aimLiveBase
-                ? $" aimDead={aimDeadBase} aimLive={aimLiveBase} collectors={collectorStats.Matched}/{minimumCollectors} filled={collectorStats.Filled} excluded={collectorStats.Excluded} levels={collectorStats.Levels}"
-                : string.Empty;
-        ctx.Logger.Debug($"Skipped base #{_searchCount} G={gold} E={elixir} DE={dark}{rejectNote}");
+        ctx.Logger.Debug(
+            $"Skipped base #{_searchCount} G={gold} E={elixir} DE={dark}{collectorNote}"
+        );
 
         await ctx
             .Vision.ClickAsync(ScreenCatalog.NextButton, cancellationToken)
@@ -329,9 +336,10 @@ internal sealed partial class HomeVillageWorkflow
         }
     }
 
-    private static (int Matched, int Filled, int Excluded, int Levels) CountMatchingCollectors(
+    private static (int Matched, int Filled, int Excluded, int? Levels) CountMatchingCollectors(
         WorkflowContext ctx,
         ImageFrame frame,
+        int minimumCollectors,
         CancellationToken cancellationToken
     )
     {
@@ -391,6 +399,11 @@ internal sealed partial class HomeVillageWorkflow
         if (filled.Count == 0)
         {
             return (0, initialFilled, excludedCount, 0);
+        }
+
+        if (filled.Count < minimumCollectors)
+        {
+            return (0, initialFilled, excludedCount, null);
         }
 
         var levels = ctx.Vision.SearchTemplatesByPrefix(

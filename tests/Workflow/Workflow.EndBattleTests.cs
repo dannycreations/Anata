@@ -39,15 +39,15 @@ public sealed class WorkflowEndBattleTests
         );
     }
 
-    public static IEnumerable<object[]> EndBattleScenes()
+    public static IEnumerable<object[]> EndBattlePopups()
     {
-        yield return ["EndBattleScene", ScreenCatalog.EndBattleScene];
-        yield return ["BBEndBattleScene", ScreenCatalog.BBEndBattleScene];
+        yield return ["EndBattlePopup", ScreenCatalog.EndBattlePopup];
+        yield return ["BBEndBattlePopup", ScreenCatalog.BBEndBattlePopup];
     }
 
     [Theory]
-    [MemberData(nameof(EndBattleScenes))]
-    public async Task EndBattleScene_SetsPendingReturnHomeOnlyWhenBattleWasEntered(
+    [MemberData(nameof(EndBattlePopups))]
+    public async Task EndBattlePopup_SetsPendingReturnHomeOnlyWhenBattleWasEntered(
         string expectedName,
         VisionSpec spec
     )

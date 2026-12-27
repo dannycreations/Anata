@@ -147,16 +147,16 @@ public sealed class WorkflowHomeVillageTests
             harness.Taps[1]
         );
 
-        // EndBattleScene preempts battle, resets battle state, and arms return-home completion.
+        // EndBattlePopup preempts battle, resets battle state, and arms return-home completion.
         var (endTick, _) = await harness.StepAsync(
             ScreenCatalog.EndBattleButton,
-            ScreenCatalog.EndBattleScene
+            ScreenCatalog.EndBattlePopup
         );
-        Assert.Equal("EndBattleScene", endTick?.Name);
+        Assert.Equal("EndBattlePopup", endTick?.Name);
         Assert.False(homeVillage.IsBattleActive);
         Assert.True(harness.Context.PendingReturnHomeConfirm);
         WorkflowTestHarness.AssertTappedClickTarget(
-            ScreenCatalog.EndBattleScene.Click!,
+            ScreenCatalog.EndBattlePopup.Click!,
             harness.Taps[2]
         );
 
@@ -168,7 +168,7 @@ public sealed class WorkflowHomeVillageTests
     }
 
     [Fact]
-    public void HomeVillageScouting_PrecedesNavigationAndYieldsToEndBattleSceneAndBattleOptions()
+    public void HomeVillageScouting_PrecedesNavigationAndYieldsToEndBattlePopupAndBattleOptions()
     {
         using var harness = new WorkflowTestHarness();
         RegisterHomeVillageStack(harness, out _, out _);
@@ -178,12 +178,12 @@ public sealed class WorkflowHomeVillageTests
             harness.Match(ScreenCatalog.NextButton, ScreenCatalog.EndBattleButton)?.Name
         );
         Assert.Equal(
-            "EndBattleScene",
-            harness.Match(ScreenCatalog.NextButton, ScreenCatalog.EndBattleScene)?.Name
+            "EndBattlePopup",
+            harness.Match(ScreenCatalog.NextButton, ScreenCatalog.EndBattlePopup)?.Name
         );
         Assert.Equal(
             "BattleOptionsPopup",
-            harness.Match(ScreenCatalog.EndBattleScene, ScreenCatalog.BattleOptionsPopup)?.Name
+            harness.Match(ScreenCatalog.EndBattlePopup, ScreenCatalog.BattleOptionsPopup)?.Name
         );
 
         harness.Context.SurrenderRequested = true;

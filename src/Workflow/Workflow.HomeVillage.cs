@@ -72,7 +72,7 @@ internal sealed partial class HomeVillageWorkflow(BattleOptionsHandler battleOpt
     {
         RegisterMatchmaking(engine);
         engine.Register(
-            new ScreenRule(
+            new(
                 "HomeVillageBattle",
                 WorkflowPriority.Battle,
                 ctx =>

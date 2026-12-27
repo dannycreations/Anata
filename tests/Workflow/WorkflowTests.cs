@@ -13,18 +13,13 @@ public sealed class WorkflowTests
     {
         using var harness = new WorkflowTestHarness();
         harness.Engine.Register(
-            new ScreenRule(
-                "Village",
-                WorkflowPriority.Village,
-                _ => true,
-                (_, _) => Task.FromResult(0)
-            )
+            new("Village", WorkflowPriority.Village, _ => true, (_, _) => Task.FromResult(0))
         );
         harness.Engine.Register(
-            new ScreenRule("Modal", WorkflowPriority.Modal, _ => true, (_, _) => Task.FromResult(0))
+            new("Modal", WorkflowPriority.Modal, _ => true, (_, _) => Task.FromResult(0))
         );
         harness.Engine.Register(
-            new ScreenRule("Fatal", WorkflowPriority.Fatal, _ => true, (_, _) => Task.FromResult(0))
+            new("Fatal", WorkflowPriority.Fatal, _ => true, (_, _) => Task.FromResult(0))
         );
 
         var matched = harness.Engine.MatchRule(harness.Context);
@@ -38,15 +33,10 @@ public sealed class WorkflowTests
     {
         using var harness = new WorkflowTestHarness();
         harness.Engine.Register(
-            new ScreenRule("First", WorkflowPriority.Modal, _ => true, (_, _) => Task.FromResult(0))
+            new("First", WorkflowPriority.Modal, _ => true, (_, _) => Task.FromResult(0))
         );
         harness.Engine.Register(
-            new ScreenRule(
-                "Second",
-                WorkflowPriority.Modal,
-                _ => true,
-                (_, _) => Task.FromResult(0)
-            )
+            new("Second", WorkflowPriority.Modal, _ => true, (_, _) => Task.FromResult(0))
         );
 
         var matched = harness.Engine.MatchRule(harness.Context);
@@ -60,12 +50,7 @@ public sealed class WorkflowTests
     {
         using var harness = new WorkflowTestHarness();
         harness.Engine.Register(
-            new ScreenRule(
-                "Never",
-                WorkflowPriority.Modal,
-                _ => false,
-                (_, _) => Task.FromResult(0)
-            )
+            new("Never", WorkflowPriority.Modal, _ => false, (_, _) => Task.FromResult(0))
         );
 
         var (matched, delayMs) = await harness.StepAsync();
@@ -111,12 +96,7 @@ public sealed class WorkflowTests
         var steps = 0;
         harness.Engine.RegisterRestartReset(() => restartResets++);
         harness.Engine.Register(
-            new ScreenRule(
-                "Tick",
-                WorkflowPriority.Village,
-                _ => true,
-                (_, _) => Task.FromResult(0)
-            )
+            new("Tick", WorkflowPriority.Village, _ => true, (_, _) => Task.FromResult(0))
         );
         harness.State.Restart = true;
 
@@ -147,9 +127,7 @@ public sealed class WorkflowTests
         var restartResets = 0;
         var ticks = 0;
         engine.RegisterRestartReset(() => restartResets++);
-        engine.Register(
-            new ScreenRule("BlockingRule", priority, _ => true, (_, _) => Task.FromResult(15))
-        );
+        engine.Register(new("BlockingRule", priority, _ => true, (_, _) => Task.FromResult(15)));
 
         await engine.RunLoopAsync(
             harness.Context,
@@ -171,12 +149,7 @@ public sealed class WorkflowTests
         var ticks = 0;
         engine.RegisterRestartReset(() => restartResets++);
         engine.Register(
-            new ScreenRule(
-                "ChestTick",
-                WorkflowPriority.Chest,
-                _ => true,
-                (_, _) => Task.FromResult(15)
-            )
+            new("ChestTick", WorkflowPriority.Chest, _ => true, (_, _) => Task.FromResult(15))
         );
 
         await engine.RunLoopAsync(

@@ -16,8 +16,8 @@ internal sealed class ElixirCartHandler
     public void Register(WorkflowEngine engine)
     {
         engine.Register(
-            new ScreenRule(
-                "BBElixirCartCloseAfterClaim",
+            new(
+                nameof(ScreenCatalog.BBElixirCartWindow),
                 WorkflowPriority.Modal,
                 ctx =>
                     ctx.BuilderBase
@@ -27,8 +27,8 @@ internal sealed class ElixirCartHandler
             )
         );
         engine.Register(
-            new ScreenRule(
-                "BBElixirCartCollectButton",
+            new(
+                nameof(ScreenCatalog.BBElixirCartCollectButton),
                 WorkflowPriority.Modal,
                 ctx =>
                     ctx.BuilderBase
@@ -37,8 +37,8 @@ internal sealed class ElixirCartHandler
             )
         );
         engine.Register(
-            new ScreenRule(
-                "BBElixirCartCollectButtonUnavailable",
+            new(
+                nameof(ScreenCatalog.BBElixirCartCollectButtonUnavailable),
                 WorkflowPriority.Modal,
                 ctx =>
                     ctx.BuilderBase
@@ -54,8 +54,8 @@ internal sealed class ElixirCartHandler
             )
         );
         engine.Register(
-            new ScreenRule(
-                "BBElixirCartWindow",
+            new(
+                nameof(ScreenCatalog.BBElixirCartWindow),
                 WorkflowPriority.Modal,
                 ctx =>
                     ctx.BuilderBase

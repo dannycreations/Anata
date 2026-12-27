@@ -49,13 +49,13 @@ public sealed class WorkflowBattleOptionsTests
     }
 
     [Fact]
-    public void BattleOptions_PreemptsEndBattleScene()
+    public void BattleOptions_PreemptsEndBattlePopup()
     {
         using var harness = new WorkflowTestHarness();
         new BattleOptionsHandler(new BattleOptionsState()).Register(harness.Engine);
         EndBattleHandler.Register(harness.Engine);
 
-        var matched = harness.Match(ScreenCatalog.EndBattleScene, ScreenCatalog.BattleOptionsPopup);
+        var matched = harness.Match(ScreenCatalog.EndBattlePopup, ScreenCatalog.BattleOptionsPopup);
 
         Assert.NotNull(matched);
         Assert.Equal("BattleOptionsPopup", matched.Name);

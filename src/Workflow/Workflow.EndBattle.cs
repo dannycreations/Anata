@@ -10,8 +10,8 @@ internal static class EndBattleHandler
     public static void Register(WorkflowEngine engine)
     {
         engine.Register(
-            new ScreenRule(
-                "EndBattleOkayButton",
+            new(
+                nameof(ScreenCatalog.EndBattleOkayButton),
                 WorkflowPriority.EndBattle,
                 ctx =>
                     ctx.SurrenderRequested
@@ -28,18 +28,18 @@ internal static class EndBattleHandler
             )
         );
         engine.Register(
-            new ScreenRule(
-                "EndBattleScene",
+            new(
+                nameof(ScreenCatalog.EndBattlePopup),
                 WorkflowPriority.EndBattle,
-                ctx => Vision.MatchPixels(ctx.Frame, ScreenCatalog.EndBattleScene),
+                ctx => Vision.MatchPixels(ctx.Frame, ScreenCatalog.EndBattlePopup),
                 async (ctx, ct) =>
                 {
                     await ReportEndBattleAsync(ctx, ct).ConfigureAwait(false);
                     return await DismissEndScreenAsync(
                             ctx,
                             engine,
-                            ScreenCatalog.EndBattleScene,
-                            "Dismissing end-of-battle screen",
+                            ScreenCatalog.EndBattlePopup,
+                            "Dismissing end-of-battle popup",
                             ct
                         )
                         .ConfigureAwait(false);
@@ -47,16 +47,16 @@ internal static class EndBattleHandler
             )
         );
         engine.Register(
-            new ScreenRule(
-                "BBEndBattleScene",
+            new(
+                nameof(ScreenCatalog.BBEndBattlePopup),
                 WorkflowPriority.EndBattle,
-                ctx => Vision.MatchPixels(ctx.Frame, ScreenCatalog.BBEndBattleScene),
+                ctx => Vision.MatchPixels(ctx.Frame, ScreenCatalog.BBEndBattlePopup),
                 (ctx, ct) =>
                     DismissEndScreenAsync(
                         ctx,
                         engine,
-                        ScreenCatalog.BBEndBattleScene,
-                        "Dismissing Builder Base end-of-battle screen",
+                        ScreenCatalog.BBEndBattlePopup,
+                        "Dismissing end-of-battle popup",
                         ct
                     )
             )

@@ -23,38 +23,38 @@ internal sealed class ChestHandler
     {
         RegisterReward(
             engine,
-            "StarBonusClaimButton",
-            ScreenCatalog.StarBonusClaimButton,
+            nameof(ScreenCatalog.StarBonusWindow),
+            ScreenCatalog.StarBonusWindow,
             "Claiming Star Bonus reward"
         );
         RegisterReward(
             engine,
-            "SnackPackRewardButton",
-            ScreenCatalog.SnackPackRewardButton,
+            nameof(ScreenCatalog.SnackPackRewardScreen),
+            ScreenCatalog.SnackPackRewardScreen,
             "Closing Snack Pack reward"
         );
         RegisterReward(
             engine,
-            "TreasureChestRewardButton",
-            ScreenCatalog.TreasureChestRewardButton,
+            nameof(ScreenCatalog.TreasureChestRewardScreen),
+            ScreenCatalog.TreasureChestRewardScreen,
             "Closing Treasure Chest reward"
         );
         RegisterChest(
             engine,
-            "SnackPackScreen",
+            nameof(ScreenCatalog.SnackPackScreen),
             ChestKind.SnackPack,
             "Snack Pack chest",
             ScreenCatalog.SnackPackScreen
         );
         RegisterChest(
             engine,
-            "TreasureChestScreen",
+            nameof(ScreenCatalog.TreasureChestScreen),
             ChestKind.TreasureChest,
             "Treasure chest",
             ScreenCatalog.TreasureChestScreen
         );
         engine.Register(
-            new ScreenRule(
+            new(
                 "ChestActiveWait",
                 WorkflowPriority.Chest,
                 _ => _activeChest is not null,
@@ -79,7 +79,7 @@ internal sealed class ChestHandler
         string logMessage
     ) =>
         engine.Register(
-            new ScreenRule(
+            new(
                 ruleName,
                 WorkflowPriority.Chest,
                 ctx => Vision.MatchPixels(ctx.Frame, spec),
@@ -101,7 +101,7 @@ internal sealed class ChestHandler
         VisionSpec spec
     ) =>
         engine.Register(
-            new ScreenRule(
+            new(
                 ruleName,
                 WorkflowPriority.Chest,
                 ctx => Vision.MatchPixels(ctx.Frame, spec),

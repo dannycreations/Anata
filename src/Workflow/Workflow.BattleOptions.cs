@@ -57,8 +57,8 @@ internal sealed class BattleOptionsHandler(BattleOptionsState state)
     public void Register(WorkflowEngine engine)
     {
         engine.Register(
-            new ScreenRule(
-                "BattleOptionsPopup",
+            new(
+                nameof(ScreenCatalog.BattleOptionsPopup),
                 WorkflowPriority.PopUp,
                 ctx =>
                     ctx.Config.BattleOptionsMonitoring
@@ -67,8 +67,8 @@ internal sealed class BattleOptionsHandler(BattleOptionsState state)
             )
         );
         engine.Register(
-            new ScreenRule(
-                "BattleOptionsFinalPopup",
+            new(
+                nameof(ScreenCatalog.BattleOptionsFinalPopup),
                 WorkflowPriority.PopUp,
                 MatchesFinalPopup,
                 HandleScreenRuleAsync

@@ -367,8 +367,20 @@ internal sealed class ConfigView : TabPage
             }
         }
 
-        deadEnabled.CheckedChanged += (_, _) => ApplySearchEnabled(_readOnly);
-        liveEnabled.CheckedChanged += (_, _) => ApplySearchEnabled(_readOnly);
+        deadEnabled.CheckedChanged += (_, _) =>
+        {
+            if (!_loading)
+            {
+                ApplySearchEnabled(_readOnly);
+            }
+        };
+        liveEnabled.CheckedChanged += (_, _) =>
+        {
+            if (!_loading)
+            {
+                ApplySearchEnabled(_readOnly);
+            }
+        };
 
         _rows.Add(
             new Row(
@@ -709,7 +721,13 @@ internal sealed class ConfigView : TabPage
                 }
             }
 
-            toggle.CheckedChanged += (_, _) => ApplyEnabled(_readOnly);
+            toggle.CheckedChanged += (_, _) =>
+            {
+                if (!_loading)
+                {
+                    ApplyEnabled(_readOnly);
+                }
+            };
             _rows.Add(new Row(sync, ApplyEnabled));
             return;
         }
