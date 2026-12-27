@@ -18,7 +18,7 @@ internal sealed class ElixirCartHandler
         engine.Register(
             new ScreenRule(
                 "BBElixirCartCloseAfterClaim",
-                WorkflowPriority.ModalControl,
+                WorkflowPriority.Modal,
                 ctx =>
                     ctx.BuilderBase
                     && _closeAfterClaim
@@ -29,7 +29,7 @@ internal sealed class ElixirCartHandler
         engine.Register(
             new ScreenRule(
                 "BBElixirCartCollectButton",
-                WorkflowPriority.ModalControl,
+                WorkflowPriority.Modal,
                 ctx =>
                     ctx.BuilderBase
                     && Vision.MatchPixels(ctx.Frame, ScreenCatalog.BBElixirCartCollectButton),
@@ -39,7 +39,7 @@ internal sealed class ElixirCartHandler
         engine.Register(
             new ScreenRule(
                 "BBElixirCartCollectButtonUnavailable",
-                WorkflowPriority.ModalControl,
+                WorkflowPriority.Modal,
                 ctx =>
                     ctx.BuilderBase
                     && Vision.MatchPixels(

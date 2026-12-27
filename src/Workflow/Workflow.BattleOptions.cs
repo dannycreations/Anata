@@ -59,7 +59,7 @@ internal sealed class BattleOptionsHandler(BattleOptionsState state)
         engine.Register(
             new ScreenRule(
                 "BattleOptionsPopup",
-                WorkflowPriority.BattleOptions,
+                WorkflowPriority.PopUp,
                 ctx =>
                     ctx.Config.BattleOptionsMonitoring
                     && Vision.MatchPixels(ctx.Frame, ScreenCatalog.BattleOptionsPopup),
@@ -69,7 +69,7 @@ internal sealed class BattleOptionsHandler(BattleOptionsState state)
         engine.Register(
             new ScreenRule(
                 "BattleOptionsFinalPopup",
-                WorkflowPriority.BattleOptions,
+                WorkflowPriority.PopUp,
                 MatchesFinalPopup,
                 HandleScreenRuleAsync
             )

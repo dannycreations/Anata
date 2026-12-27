@@ -299,14 +299,12 @@ internal sealed class BlueStacksLauncher(
             return false;
         }
 
-        var connected = false;
         if (
             !await WaitUntilAsync(
                     async () =>
                     {
-                        if (!connected)
-                        {
-                            connected = await TryProbeAsync(
+                        if (
+                            !await TryProbeAsync(
                                     async attemptTimeoutMs =>
                                     {
                                         await device
@@ -320,11 +318,10 @@ internal sealed class BlueStacksLauncher(
                                     "ADB connect",
                                     cancellationToken
                                 )
-                                .ConfigureAwait(false);
-                            if (!connected)
-                            {
-                                return false;
-                            }
+                                .ConfigureAwait(false)
+                        )
+                        {
+                            return false;
                         }
 
                         return await TryProbeAsync(

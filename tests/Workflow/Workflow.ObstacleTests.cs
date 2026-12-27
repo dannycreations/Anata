@@ -25,6 +25,67 @@ public sealed class WorkflowObstacleTests
         yield return ["MainGrayed", ScreenCatalog.MainGrayed];
     }
 
+    [Fact]
+    public async Task GemWindow_MatchesAtEarlyPriorityAndClicksTarget()
+    {
+        using var harness = new WorkflowTestHarness();
+        ObstacleHandler.Register(harness.Engine);
+
+        var (matched, delayMs) = await harness.StepAsync(ScreenCatalog.GemWindow);
+
+        Assert.NotNull(matched);
+        Assert.Equal("GemWindow", matched.Name);
+        Assert.Equal(WorkflowPriority.Early, matched.Priority);
+        Assert.Equal(0, delayMs);
+        var tap = Assert.Single(harness.Taps);
+        WorkflowTestHarness.AssertTappedClickTarget(ScreenCatalog.GemWindow.Click!, tap);
+    }
+
+    [Fact]
+    public void GemWindow_SecondPattern_MatchesAtEarlyPriority()
+    {
+        using var harness = new WorkflowTestHarness();
+        ObstacleHandler.Register(harness.Engine);
+        harness.Context.Frame = WorkflowTestHarness.FrameWithPixels(
+            (462, 428, 0xA6DA4D),
+            (466, 434, 0xE3FB87),
+            (472, 445, 0xD6FB76)
+        );
+
+        var matched = harness.Engine.MatchRule(harness.Context);
+
+        Assert.NotNull(matched);
+        Assert.Equal("GemWindow", matched.Name);
+        Assert.Equal(WorkflowPriority.Early, matched.Priority);
+    }
+
+    [Fact]
+    public void GemWindow_PreemptsAllOtherRules()
+    {
+        using var harness = new WorkflowTestHarness();
+        ObstacleHandler.Register(harness.Engine);
+        new NetworkHandler().Register(harness.Engine);
+        new BattleOptionsHandler(new BattleOptionsState()).Register(harness.Engine);
+        new ChestHandler().Register(harness.Engine);
+        EndBattleHandler.Register(harness.Engine);
+        new VillageHandler(new ElixirCartHandler()).Register(harness.Engine);
+
+        var matched = harness.Match(
+            ScreenCatalog.ErrorDialog,
+            ScreenCatalog.NetworkConnection,
+            ScreenCatalog.BattleOptionsPopup,
+            ScreenCatalog.SnackPackScreen,
+            ScreenCatalog.WelcomeBackWindow,
+            ScreenCatalog.EndBattleScene,
+            ScreenCatalog.HomeVillageScreen,
+            ScreenCatalog.GemWindow
+        );
+
+        Assert.NotNull(matched);
+        Assert.Equal("GemWindow", matched.Name);
+        Assert.Equal(WorkflowPriority.Early, matched.Priority);
+    }
+
     [Theory]
     [MemberData(nameof(FatalSpecs))]
     public void FatalRules_MatchAtFatalPriority(string expectedName, VisionSpec spec)

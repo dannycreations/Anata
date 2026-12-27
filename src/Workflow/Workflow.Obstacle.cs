@@ -40,6 +40,20 @@ internal static class ObstacleHandler
 
     public static void Register(WorkflowEngine engine)
     {
+        engine.Register(
+            new ScreenRule(
+                "GemWindow",
+                WorkflowPriority.Early,
+                ctx => Vision.MatchPixels(ctx.Frame, ScreenCatalog.GemWindow),
+                async (ctx, ct) =>
+                {
+                    await ctx.Vision.ClickAsync(ScreenCatalog.GemWindow, ct).ConfigureAwait(false);
+                    ctx.Logger.Info("Closing gem window");
+                    return 0;
+                }
+            )
+        );
+
         foreach (var rule in FatalRules)
         {
             engine.Register(

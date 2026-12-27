@@ -133,7 +133,14 @@ public sealed class WorkflowTests
     }
 
     [Fact]
-    public async Task RunLoopAsync_ModalTimeout_TriggersRestartReset()
+    public Task RunLoopAsync_EarlyTimeout_TriggersRestartReset() =>
+        AssertTimeoutResetsAsync(WorkflowPriority.Early);
+
+    [Fact]
+    public Task RunLoopAsync_ModalTimeout_TriggersRestartReset() =>
+        AssertTimeoutResetsAsync(WorkflowPriority.Modal);
+
+    private static async Task AssertTimeoutResetsAsync(WorkflowPriority priority)
     {
         using var harness = new WorkflowTestHarness();
         var engine = new WorkflowEngine(modalResetTimeoutMs: 40, modalRestartTimeoutMs: 5_000);
@@ -141,12 +148,7 @@ public sealed class WorkflowTests
         var ticks = 0;
         engine.RegisterRestartReset(() => restartResets++);
         engine.Register(
-            new ScreenRule(
-                "ModalLoop",
-                WorkflowPriority.Modal,
-                _ => true,
-                (_, _) => Task.FromResult(15)
-            )
+            new ScreenRule("BlockingRule", priority, _ => true, (_, _) => Task.FromResult(15))
         );
 
         await engine.RunLoopAsync(

@@ -629,9 +629,7 @@ internal sealed partial class HomeVillageWorkflow
             .ConfigureAwait(false);
         attackBar.Page = targetPage;
         attackBar.ClearSelection();
-        await Vision
-            .DelayAsync(forward ? AppConstants.Delay2Ms : AppConstants.Delay2Ms, cancellationToken)
-            .ConfigureAwait(false);
+        await Vision.DelayAsync(AppConstants.Delay2Ms, cancellationToken).ConfigureAwait(false);
     }
 
     private static int CompareSlots(DeploymentSlot left, DeploymentSlot right)

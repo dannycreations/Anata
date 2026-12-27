@@ -63,7 +63,7 @@ public sealed class WorkflowChestTests
         var (opened, openDelay) = await harness.StepAsync(ScreenCatalog.SnackPackScreen);
         Assert.NotNull(opened);
         Assert.Equal("SnackPackScreen", opened.Name);
-        Assert.Equal(500, openDelay);
+        Assert.Equal(1000, openDelay);
         Assert.True(chests.IsActive);
         WorkflowTestHarness.AssertTappedClickTarget(
             ScreenCatalog.SnackPackScreen.Click!,
@@ -73,7 +73,7 @@ public sealed class WorkflowChestTests
         var (retapped, retapDelay) = await harness.StepAsync(ScreenCatalog.SnackPackScreen);
         Assert.NotNull(retapped);
         Assert.Equal("SnackPackScreen", retapped.Name);
-        Assert.Equal(500, retapDelay);
+        Assert.Equal(1000, retapDelay);
         Assert.Equal(2, harness.Taps.Count);
         WorkflowTestHarness.AssertTappedClickTarget(
             ScreenCatalog.SnackPackScreen.Click!,
@@ -82,9 +82,9 @@ public sealed class WorkflowChestTests
 
         var (waiting, waitDelay) = await harness.StepAsync(ScreenCatalog.MainGrayed);
         Assert.NotNull(waiting);
-        Assert.Equal("ChestActiveWait", waiting.Name);
-        Assert.Equal(1000, waitDelay);
-        Assert.Equal(2, harness.Taps.Count);
+        Assert.Equal("MainGrayed", waiting.Name);
+        Assert.Equal(0, waitDelay);
+        Assert.Equal(3, harness.Taps.Count);
 
         harness.Engine.ResetAllForRestart(harness.Context);
         Assert.False(chests.IsActive);

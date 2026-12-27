@@ -59,7 +59,7 @@ public sealed class WorkflowBattleOptionsTests
 
         Assert.NotNull(matched);
         Assert.Equal("BattleOptionsPopup", matched.Name);
-        Assert.Equal(WorkflowPriority.BattleOptions, matched.Priority);
+        Assert.Equal(WorkflowPriority.PopUp, matched.Priority);
     }
 
     [Fact]

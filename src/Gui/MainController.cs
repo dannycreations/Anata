@@ -232,19 +232,12 @@ internal sealed class MainController : IDisposable
             return false;
         }
 
-        if (session.Status == ProfileStatus.Paused)
+        return session.Status switch
         {
-            session.Resume();
-            return true;
-        }
-
-        if (session.Status == ProfileStatus.Running)
-        {
-            session.Pause();
-            return true;
-        }
-
-        return false;
+            ProfileStatus.Paused => session.Resume(),
+            ProfileStatus.Running => session.Pause(),
+            _ => false,
+        };
     }
 
     public bool TogglePauseResumeAll()

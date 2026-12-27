@@ -8,17 +8,17 @@ namespace Anata.Workflow;
 
 internal enum WorkflowPriority
 {
-    Fatal = 0,
-    Network = 10,
-    BattleOptions = 20,
-    Chest = 30,
-    ModalControl = 35,
-    Modal = 40,
-    EndBattle = 50,
-    Battle = 60,
-    Navigation = 70,
-    Village = 80,
-    Waiting = 90,
+    Early = 0,
+    Fatal = 10,
+    Network = 20,
+    Modal = 30,
+    Chest = 40,
+    PopUp = 50,
+    EndBattle = 60,
+    Battle = 70,
+    Navigation = 80,
+    Village = 90,
+    Waiting = 100,
 }
 
 internal sealed record ScreenRule(
@@ -147,11 +147,6 @@ internal sealed class WorkflowContext(
 
     public async Task<ImageFrame?> ZoomOutAsync(CancellationToken cancellationToken = default)
     {
-        if (State.ShouldStop(cancellationToken))
-        {
-            return null;
-        }
-
         for (var simple = 1; simple <= 2; simple++)
         {
             if (State.ShouldStop(cancellationToken))
@@ -542,7 +537,7 @@ internal sealed class WorkflowEngine(
             {
                 delayMs = await HandleUnmatchedAsync(ctx, cancellationToken).ConfigureAwait(false);
             }
-            else if (matched.Priority == WorkflowPriority.Modal)
+            else if (matched.Priority is WorkflowPriority.Early or WorkflowPriority.Modal)
             {
                 ResetUnmatchedTimers();
                 _modalTimer ??= Stopwatch.StartNew();
