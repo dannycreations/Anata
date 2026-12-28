@@ -102,7 +102,7 @@ internal sealed class MainForm : Form
         AutoScaleMode = AutoScaleMode.Font;
 
         // Construct and register controllers and views.
-        _controller = new MainController(OnSessionFinished);
+        _controller = new MainController(OnSessionFinished, OnResourcesUpdated);
         _profileView = new ProfileView(_controller.Profiles);
         _logView = new LogView(() => _profileView.SelectedName);
         _configView = new ConfigView(_controller.Config);
@@ -225,6 +225,15 @@ internal sealed class MainForm : Form
     private void OnSessionFinished(ProfileSession _) =>
         ClassicTheme.RunOnUiThread(this, AfterSessionFinished);
 
+    private void OnResourcesUpdated(ProfileSession session) =>
+        ClassicTheme.RunOnUiThread(this, () =>
+        {
+            if (string.Equals(session.Name, SelectedName, StringComparison.OrdinalIgnoreCase))
+            {
+                _view.UpdateStatus(session.Resources, _controller.GetElapsedText(session.Name));
+            }
+        });
+
     private void AfterSessionFinished()
     {
         if (_controller.HandleSessionFinished(_debugView.IsBusy))
@@ -247,7 +256,7 @@ internal sealed class MainForm : Form
 
         if (_controller.IsSelectedSessionRunning(SelectedName))
         {
-            UpdateStatusPane();
+            _view.UpdateElapsed(_controller.GetElapsedText(SelectedName));
         }
     }
 
@@ -278,7 +287,11 @@ internal sealed class MainForm : Form
         UpdateStatusPane();
     }
 
-    private void UpdateStatusPane() => _view.UpdateStatus(_controller.GetStatusText(SelectedName));
+    private void UpdateStatusPane() =>
+        _view.UpdateStatus(
+            _controller.GetVillageResources(SelectedName),
+            _controller.GetElapsedText(SelectedName)
+        );
 
     private void UpdateActionButtons()
     {

@@ -24,15 +24,17 @@ internal static partial class ScreenCatalog
 
     public const int QuantityMarkerHalfWidth = 40;
 
-    public static Rectangle VillageGold => new(48, 69, 100, 20);
-    public static Rectangle VillageElixir => new(48, 98, 100, 20);
-    public static Rectangle VillageDarkElixir => new(48, 128, 90, 20);
+    public static Rectangle VillageGold => new(690, 20, 125, 18);
+    public static Rectangle VillageElixir => new(690, 57, 125, 18);
+    public static Rectangle VillageDarkElixir => new(690, 94, 125, 18);
     public static Rectangle VillageBuilder => new(753, 600, 40, 18);
+    public static Rectangle VillageGemsWithDarkElixir => new(730, 132, 85, 18);
+    public static Rectangle VillageGemsWithoutDarkElixir => new(730, 94, 85, 18);
 
-    public static Rectangle BattleGold => new(45, 68, 90, 20);
-    public static Rectangle BattleElixir => new(45, 98, 90, 20);
-    public static Rectangle BattleDarkElixir => new(45, 128, 75, 20);
-    public static Rectangle BattleDamage => new(780, 587, 66, 20);
+    public static Rectangle BattleGold => new(48, 68, 100, 20);
+    public static Rectangle BattleElixir => new(48, 98, 100, 20);
+    public static Rectangle BattleDarkElixir => new(48, 128, 90, 20);
+    public static Rectangle BattleDamage => new(780, 587, 66, 22);
 
     public static Rectangle EndBattleGold => new(320, 330, 138, 22);
     public static Rectangle EndBattleElixir => new(320, 371, 138, 22);

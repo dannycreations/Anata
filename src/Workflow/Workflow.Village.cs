@@ -1,9 +1,61 @@
 using System.Diagnostics;
 using System.Drawing;
+using System.Globalization;
 using Anata.Catalog;
 using Anata.Core;
 
 namespace Anata.Workflow;
+
+internal sealed record VillageResources(
+    long? Gold,
+    long? Elixir,
+    long? DarkElixir,
+    long? Gems,
+    (int Free, int Total)? Builders,
+    bool HasDarkElixir
+)
+{
+    public static VillageResources Read(
+        ImageFrame frame,
+        CancellationToken cancellationToken = default
+    )
+    {
+        ArgumentNullException.ThrowIfNull(frame);
+        var gold = ReadOptionalLoot(frame, ScreenCatalog.VillageGold, cancellationToken);
+        var elixir = ReadOptionalLoot(frame, ScreenCatalog.VillageElixir, cancellationToken);
+        var hasDarkElixir = Vision.MatchPixels(frame, ScreenCatalog.VillageHasDarkElixir);
+        var darkElixir = hasDarkElixir
+            ? ReadOptionalLoot(frame, ScreenCatalog.VillageDarkElixir, cancellationToken)
+            : null;
+        var gemsRegion = hasDarkElixir
+            ? ScreenCatalog.VillageGemsWithDarkElixir
+            : ScreenCatalog.VillageGemsWithoutDarkElixir;
+        var gems = ReadOptionalLoot(frame, gemsRegion, cancellationToken);
+        var buildersRead = Reader.ReadBuilders(frame, cancellationToken);
+        (int Free, int Total)? builders = buildersRead.Valid
+            ? (buildersRead.Free, buildersRead.Total)
+            : null;
+        return new VillageResources(gold, elixir, darkElixir, gems, builders, hasDarkElixir);
+    }
+
+    public static string FormatAmount(long? value) =>
+        value?.ToString("N0", CultureInfo.InvariantCulture) ?? "-";
+
+    public static string FormatBuilders((int Free, int Total)? builders) =>
+        builders is { } b
+            ? string.Create(CultureInfo.InvariantCulture, $"{b.Free}/{b.Total}")
+            : "-";
+
+    private static long? ReadOptionalLoot(
+        ImageFrame frame,
+        Rectangle region,
+        CancellationToken cancellationToken
+    )
+    {
+        var (value, valid) = Reader.ReadLoot(frame, region, cancellationToken);
+        return valid ? value : null;
+    }
+}
 
 internal enum BoatWaitResult
 {
@@ -16,6 +68,7 @@ internal enum BoatWaitResult
 internal sealed class VillageHandler(ElixirCartHandler elixirCart)
 {
     private bool _initialZoomDone;
+    private bool _resourcesRead;
     private long? _switchStartedAt;
     private long? _boatWaitStartedAt;
     private Stopwatch? _missingBattleButtonTimer;
@@ -44,12 +97,14 @@ internal sealed class VillageHandler(ElixirCartHandler elixirCart)
                 (ctx, ct) => HandleVillageAsync(ctx, engine, isBuilderBaseScreen: true, ct)
             )
         );
+        engine.RegisterCycleReset(() => _resourcesRead = false);
         engine.RegisterRestartReset(Reset);
     }
 
     public void Reset()
     {
         _initialZoomDone = false;
+        _resourcesRead = false;
         ClearBoatWait();
         _missingBattleButtonTimer = null;
     }
@@ -136,6 +191,7 @@ internal sealed class VillageHandler(ElixirCartHandler elixirCart)
         if (isBuilderBaseScreen != ctx.TargetBuilderBase)
         {
             _missingBattleButtonTimer = null;
+            _resourcesRead = false;
             return await SwitchVillageAsync(ctx, isBuilderBaseScreen, cancellationToken)
                 .ConfigureAwait(false);
         }
@@ -163,6 +219,13 @@ internal sealed class VillageHandler(ElixirCartHandler elixirCart)
         )
         {
             return 0;
+        }
+
+        if (!_resourcesRead)
+        {
+            var resources = VillageResources.Read(ctx.Frame, cancellationToken);
+            ctx.UpdateVillageResources(resources);
+            _resourcesRead = true;
         }
 
         if (

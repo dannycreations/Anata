@@ -187,7 +187,7 @@ internal sealed class DebugView : TabPage
             visionLayout,
             0,
             "Read Screen (OCR)",
-            "Capture one frame and read the gold, elixir, dark elixir, and builder counts from the home village screen.",
+            "Capture one frame and read the gold, elixir, dark elixir, gems, and builder counts from the village screen.",
             DebugAction.Ocr,
             bottomGap: 3
         );

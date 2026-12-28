@@ -141,7 +141,8 @@ internal static class WorkflowRunner
         AppState? appState = null,
         string? adbPathOverride = null,
         string? serialOverride = null,
-        Action? onCycleReturnedHome = null
+        Action? onCycleReturnedHome = null,
+        Action<VillageResources>? onVillageResourcesUpdated = null
     )
     {
         ArgumentNullException.ThrowIfNull(config);
@@ -213,7 +214,8 @@ internal static class WorkflowRunner
                 }
 
                 onCycleReturnedHome?.Invoke();
-            }
+            },
+            onVillageResourcesUpdated: onVillageResourcesUpdated
         );
 
         return await RunWithRecoveryAsync(ctx, engine, network, device, launcher, cancellationToken)

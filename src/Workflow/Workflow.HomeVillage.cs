@@ -470,16 +470,16 @@ internal sealed partial class HomeVillageWorkflow(BattleOptionsHandler battleOpt
         }
 
         var gold = needsLootReads
-            ? Reader.ReadLoot(frame, ScreenCatalog.VillageGold, cancellationToken)
+            ? Reader.ReadLoot(frame, ScreenCatalog.BattleGold, cancellationToken)
             : default;
         var elixir =
             needsLootReads && (!monitor.Initialized || gold.Valid)
-                ? Reader.ReadLoot(frame, ScreenCatalog.VillageElixir, cancellationToken)
+                ? Reader.ReadLoot(frame, ScreenCatalog.BattleElixir, cancellationToken)
                 : default;
         if (!monitor.Initialized)
         {
             var initialDarkRead = needsLootReads
-                ? Reader.ReadLoot(frame, ScreenCatalog.VillageDarkElixir, cancellationToken)
+                ? Reader.ReadLoot(frame, ScreenCatalog.BattleDarkElixir, cancellationToken)
                 : default;
             monitor.DarkPresent =
                 needsLootReads
@@ -494,7 +494,7 @@ internal sealed partial class HomeVillageWorkflow(BattleOptionsHandler battleOpt
 
         var dark =
             monitor.Initialized && monitor.DarkPresent && gold.Valid && elixir.Valid
-                ? Reader.ReadLoot(frame, ScreenCatalog.VillageDarkElixir, cancellationToken)
+                ? Reader.ReadLoot(frame, ScreenCatalog.BattleDarkElixir, cancellationToken)
                 : monitor.Dark;
         var lootValid =
             !needsLootReads || (gold.Valid && elixir.Valid && (!monitor.DarkPresent || dark.Valid));

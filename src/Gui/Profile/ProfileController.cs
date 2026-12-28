@@ -26,6 +26,7 @@ internal sealed class ProfileSession(string name, string directory) : IDisposabl
     private string _emulatorInstance = "";
     private string _adbSerial = "";
     private DateTime? _startedAt;
+    private VillageResources? _resources;
     private int _status = (int)ProfileStatus.Stopped;
     private bool _stopRequested;
 
@@ -75,6 +76,17 @@ internal sealed class ProfileSession(string name, string directory) : IDisposabl
         }
     }
 
+    public VillageResources? Resources
+    {
+        get
+        {
+            lock (_gate)
+            {
+                return _resources;
+            }
+        }
+    }
+
     public ProfileStatus Status => (ProfileStatus)Volatile.Read(ref _status);
 
     public bool IsRunning =>
@@ -85,6 +97,8 @@ internal sealed class ProfileSession(string name, string directory) : IDisposabl
     public event Action<ProfileSession>? Finished;
 
     public event Action<ProfileSession>? CycleReturnedHome;
+
+    public event Action<ProfileSession>? ResourcesUpdated;
 
     public bool Start(AppConfig config, string profileDirectory, string adbPath, string adbSerial)
     {
@@ -270,6 +284,23 @@ internal sealed class ProfileSession(string name, string directory) : IDisposabl
         }
     }
 
+    private void UpdateResources(VillageResources resources)
+    {
+        lock (_gate)
+        {
+            _resources = resources;
+        }
+
+        try
+        {
+            ResourcesUpdated?.Invoke(this);
+        }
+        catch (Exception ex) when (ex is InvalidOperationException or ObjectDisposedException)
+        {
+            // UI teardown must not fault a bot run.
+        }
+    }
+
     private async Task RunGuardedAsync(
         AppConfig config,
         Logger logger,
@@ -292,7 +323,8 @@ internal sealed class ProfileSession(string name, string directory) : IDisposabl
                     appState,
                     adbPathOverride: adbPath,
                     serialOverride: adbSerial,
-                    onCycleReturnedHome: RaiseCycleReturnedHome
+                    onCycleReturnedHome: RaiseCycleReturnedHome,
+                    onVillageResourcesUpdated: UpdateResources
                 )
                 .ConfigureAwait(false);
         }
@@ -392,10 +424,15 @@ internal sealed class ProfileController : IDisposable
         StringComparer.OrdinalIgnoreCase
     );
     private readonly Action<ProfileSession> _onFinished;
+    private readonly Action<ProfileSession>? _onResourcesUpdated;
 
-    public ProfileController(Action<ProfileSession> onFinished)
+    public ProfileController(
+        Action<ProfileSession> onFinished,
+        Action<ProfileSession>? onResourcesUpdated = null
+    )
     {
         _onFinished = onFinished;
+        _onResourcesUpdated = onResourcesUpdated;
     }
 
     public IReadOnlyCollection<ProfileSession> Sessions => _sessions.Values;
@@ -437,6 +474,10 @@ internal sealed class ProfileController : IDisposable
 
         var session = new ProfileSession(name, ProfileManager.DirectoryFor(name));
         session.Finished += _onFinished;
+        if (_onResourcesUpdated is not null)
+        {
+            session.ResourcesUpdated += _onResourcesUpdated;
+        }
         _sessions[name] = session;
         return session;
     }
@@ -641,6 +682,10 @@ internal sealed class ProfileController : IDisposable
         foreach (var session in _sessions.Values)
         {
             session.Finished -= _onFinished;
+            if (_onResourcesUpdated is not null)
+            {
+                session.ResourcesUpdated -= _onResourcesUpdated;
+            }
             session.Dispose();
         }
 

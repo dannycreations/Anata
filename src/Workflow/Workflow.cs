@@ -108,7 +108,8 @@ internal sealed class WorkflowContext(
     Vision vision,
     bool builderBase,
     bool runOnce,
-    Action? onCycleReturnedHome = null
+    Action? onCycleReturnedHome = null,
+    Action<VillageResources>? onVillageResourcesUpdated = null
 )
 {
     private string? _zoomScriptContent;
@@ -326,6 +327,19 @@ internal sealed class WorkflowContext(
 
         var meanDiff = difference / (double)(samples * 3);
         return (difference <= (long)samples * 3 * 2, meanDiff, samples);
+    }
+
+    public void UpdateVillageResources(VillageResources resources)
+    {
+        ArgumentNullException.ThrowIfNull(resources);
+        Logger.Info(
+            $"Village resources: G={VillageResources.FormatAmount(resources.Gold)} "
+                + $"E={VillageResources.FormatAmount(resources.Elixir)} "
+                + $"DE={VillageResources.FormatAmount(resources.DarkElixir)} "
+                + $"Gems={VillageResources.FormatAmount(resources.Gems)} "
+                + $"Builders={VillageResources.FormatBuilders(resources.Builders)}"
+        );
+        onVillageResourcesUpdated?.Invoke(resources);
     }
 
     public void CompleteCycle(bool returnedHome)

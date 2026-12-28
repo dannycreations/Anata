@@ -2,6 +2,7 @@ using Anata.Config;
 using Anata.Core;
 using Anata.Gui.Config;
 using Anata.Gui.Profile;
+using Anata.Workflow;
 
 namespace Anata.Gui;
 
@@ -51,9 +52,12 @@ internal sealed class MainController : IDisposable
     private bool _forceClose;
     private long _closeDeadlineTick;
 
-    public MainController(Action<ProfileSession> onSessionFinished)
+    public MainController(
+        Action<ProfileSession> onSessionFinished,
+        Action<ProfileSession>? onResourcesUpdated = null
+    )
     {
-        _profiles = new ProfileController(onSessionFinished);
+        _profiles = new ProfileController(onSessionFinished, onResourcesUpdated);
     }
 
     public ProfileController Profiles => _profiles;
@@ -296,12 +300,17 @@ internal sealed class MainController : IDisposable
 
     public void MarkForceClose() => _forceClose = true;
 
-    public string GetStatusText(string? selectedName) =>
+    public string GetElapsedText(string? selectedName) =>
         selectedName is not null
         && _profiles.TryGetSession(selectedName, out var session)
         && session is { IsRunning: true, StartedAt: { } started }
             ? FormatElapsed(DateTime.UtcNow - started)
             : "-";
+
+    public VillageResources? GetVillageResources(string? selectedName) =>
+        selectedName is not null && _profiles.TryGetSession(selectedName, out var session)
+            ? session.Resources
+            : null;
 
     public ActionButtonsSnapshot GetActionButtonsSnapshot(
         string? selectedName,

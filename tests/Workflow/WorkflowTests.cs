@@ -164,6 +164,38 @@ public sealed class WorkflowTests
     }
 
     [Fact]
+    public void UpdateVillageResources_LogsFormattedSummaryAndInvokesCallback()
+    {
+        using var harness = new WorkflowTestHarness();
+        VillageResources? received = null;
+        var context = new WorkflowContext(
+            harness.Logger,
+            harness.Config,
+            harness.State,
+            harness.Device,
+            harness.Vision,
+            builderBase: false,
+            runOnce: false,
+            onVillageResourcesUpdated: resources => received = resources
+        );
+        var snapshot = new VillageResources(
+            Gold: 1_234,
+            Elixir: null,
+            DarkElixir: 56,
+            Gems: 789,
+            Builders: (2, 5),
+            HasDarkElixir: true
+        );
+
+        context.UpdateVillageResources(snapshot);
+
+        Assert.Same(snapshot, received);
+        Assert.Contains(harness.Logs, line =>
+            line.Contains("Village resources: G=1,234 E=- DE=56 Gems=789 Builders=2/5")
+        );
+    }
+
+    [Fact]
     public void CompleteCycle_HonorsRunOnceAndRestartFlags()
     {
         var returnedHomeCalls = 0;

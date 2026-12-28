@@ -197,7 +197,7 @@ internal sealed partial class HomeVillageWorkflow
         }
 
         var frame = ctx.Frame;
-        var goldRead = Reader.ReadLoot(frame, ScreenCatalog.VillageGold, cancellationToken);
+        var goldRead = Reader.ReadLoot(frame, ScreenCatalog.BattleGold, cancellationToken);
         if (!goldRead.Valid)
         {
             await RecordWaitAsync(ctx, "unreadable gold OCR", cancellationToken)
@@ -205,7 +205,7 @@ internal sealed partial class HomeVillageWorkflow
             return AppConstants.DelayMs;
         }
 
-        var elixirRead = Reader.ReadLoot(frame, ScreenCatalog.VillageElixir, cancellationToken);
+        var elixirRead = Reader.ReadLoot(frame, ScreenCatalog.BattleElixir, cancellationToken);
         if (!elixirRead.Valid)
         {
             await RecordWaitAsync(ctx, "unreadable elixir OCR", cancellationToken)
@@ -214,7 +214,7 @@ internal sealed partial class HomeVillageWorkflow
         }
 
         var darkRead = needsDark
-            ? Reader.ReadLoot(frame, ScreenCatalog.VillageDarkElixir, cancellationToken)
+            ? Reader.ReadLoot(frame, ScreenCatalog.BattleDarkElixir, cancellationToken)
             : (Value: 0L, Valid: true);
         if (
             needsDark

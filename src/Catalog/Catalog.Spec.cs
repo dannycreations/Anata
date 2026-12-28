@@ -190,6 +190,10 @@ internal static partial class ScreenCatalog
             new PixelPoint(9, 0, third, 15),
         ]);
 
+    public static readonly VisionSpec VillageHasDarkElixir = new(
+        Pixels: [new([new PixelPoint(828, 96, 0x4F3C57, 15)])]
+    );
+
     public static readonly VisionSpec BattleButton = new(
         Pixels:
         [

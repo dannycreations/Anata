@@ -3,21 +3,33 @@ using Anata.Gui.Debug;
 using Anata.Gui.Log;
 using Anata.Gui.Profile;
 using Anata.Gui.Theme;
+using Anata.Workflow;
 
 namespace Anata.Gui;
 
 internal sealed class MainView : UserControl
 {
     private const int SidebarWidth = 220;
+    private const int StatusRowHeight = 136;
+    private const int ControlsRowHeight = 84;
 
     private readonly ToolTip _tips = new();
-    private readonly Label _statusText;
+    private readonly TableLayoutPanel _statusGrid;
+    private readonly Panel _darkElixirCell;
+    private readonly Panel _elapsedCell;
+    private readonly Label _goldText;
+    private readonly Label _elixirText;
+    private readonly Label _darkElixirText;
+    private readonly Label _gemsText;
+    private readonly Label _buildersText;
+    private readonly Label _elapsedText;
     private readonly Button _startStopButton;
     private readonly Button _pauseButton;
     private readonly Button _startStopAllButton;
     private readonly Button _pauseResumeAllButton;
     private readonly TabControl _tabs;
     private readonly LogView _logView;
+    private bool _showingDarkElixir = true;
 
     public event EventHandler? StartStopRequested;
 
@@ -60,18 +72,49 @@ internal sealed class MainView : UserControl
         var statusGroup = ClassicTheme.MakeGroupBox(
             _tips,
             "Status",
-            "Elapsed running time of the selected profile."
+            "Village resources and elapsed running time of the selected profile."
         );
         statusGroup.Dock = DockStyle.Fill;
         statusGroup.Margin = new Padding(0, 6, 0, 0);
 
-        _statusText = ClassicTheme.MakeLabel(_tips, "-");
-        _statusText.AutoSize = false;
-        _statusText.AutoEllipsis = true;
-        _statusText.Dock = DockStyle.Fill;
-        _statusText.TextAlign = ContentAlignment.MiddleLeft;
-        _statusText.Padding = new Padding(8, 2, 8, 5);
-        statusGroup.Controls.Add(_statusText);
+        _statusGrid = new TableLayoutPanel
+        {
+            Dock = DockStyle.Fill,
+            ColumnCount = 2,
+            RowCount = 3,
+            Padding = new Padding(8, 2, 8, 4),
+        };
+        _statusGrid.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 50));
+        _statusGrid.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 50));
+        _statusGrid.RowStyles.Add(new RowStyle(SizeType.Percent, 100f / 3f));
+        _statusGrid.RowStyles.Add(new RowStyle(SizeType.Percent, 100f / 3f));
+        _statusGrid.RowStyles.Add(new RowStyle(SizeType.Percent, 100f / 3f));
+
+        (_, _goldText) = AddStatusCell(_statusGrid, 0, 0, "Gold", "Gold on the main screen.");
+        (_, _elixirText) = AddStatusCell(_statusGrid, 0, 1, "Elixir", "Elixir on the main screen.");
+        (_darkElixirCell, _darkElixirText) = AddStatusCell(
+            _statusGrid,
+            0,
+            2,
+            "Dark Elixir",
+            "Dark Elixir on the main screen ('-' when unreadable)."
+        );
+        (_, _gemsText) = AddStatusCell(_statusGrid, 1, 0, "Gems", "Gems on the main screen.");
+        (_, _buildersText) = AddStatusCell(
+            _statusGrid,
+            1,
+            1,
+            "Builders",
+            "Free / total builders on the main screen."
+        );
+        (_elapsedCell, _elapsedText) = AddStatusCell(
+            _statusGrid,
+            1,
+            2,
+            "Elapsed",
+            "Elapsed running time of the selected profile."
+        );
+        statusGroup.Controls.Add(_statusGrid);
 
         var controlsGroup = ClassicTheme.MakeGroupBox(_tips, "Controls");
         controlsGroup.Dock = DockStyle.Fill;
@@ -129,8 +172,8 @@ internal sealed class MainView : UserControl
         };
         sidebar.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
         sidebar.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
-        sidebar.RowStyles.Add(new RowStyle(SizeType.Absolute, 52));
-        sidebar.RowStyles.Add(new RowStyle(SizeType.Absolute, 84));
+        sidebar.RowStyles.Add(new RowStyle(SizeType.Absolute, StatusRowHeight));
+        sidebar.RowStyles.Add(new RowStyle(SizeType.Absolute, ControlsRowHeight));
         sidebar.Controls.Add(profileView, 0, 0);
         sidebar.Controls.Add(statusGroup, 0, 1);
         sidebar.Controls.Add(controlsGroup, 0, 2);
@@ -160,7 +203,18 @@ internal sealed class MainView : UserControl
 
     public void FocusLogTab() => _tabs.SelectedTab = _logView;
 
-    public void UpdateStatus(string elapsedText) => _statusText.Text = elapsedText;
+    public void UpdateStatus(VillageResources? resources, string elapsedText)
+    {
+        _goldText.Text = VillageResources.FormatAmount(resources?.Gold);
+        _elixirText.Text = VillageResources.FormatAmount(resources?.Elixir);
+        _darkElixirText.Text = VillageResources.FormatAmount(resources?.DarkElixir);
+        _gemsText.Text = VillageResources.FormatAmount(resources?.Gems);
+        _buildersText.Text = VillageResources.FormatBuilders(resources?.Builders);
+        ApplyStatusLayout(resources?.HasDarkElixir != false);
+        _elapsedText.Text = elapsedText;
+    }
+
+    public void UpdateElapsed(string elapsedText) => _elapsedText.Text = elapsedText;
 
     public void UpdateButtons(ActionButtonsSnapshot snapshot)
     {
@@ -211,6 +265,81 @@ internal sealed class MainView : UserControl
         }
 
         base.Dispose(disposing);
+    }
+
+    private void ApplyStatusLayout(bool showDarkElixir)
+    {
+        if (_showingDarkElixir == showDarkElixir)
+        {
+            return;
+        }
+
+        _showingDarkElixir = showDarkElixir;
+        _statusGrid.SuspendLayout();
+        try
+        {
+            if (showDarkElixir)
+            {
+                _statusGrid.SetCellPosition(
+                    _darkElixirCell,
+                    new TableLayoutPanelCellPosition(0, 2)
+                );
+                _statusGrid.SetCellPosition(_elapsedCell, new TableLayoutPanelCellPosition(1, 2));
+                _elapsedCell.Margin = new Padding(4, 0, 0, 0);
+                _darkElixirCell.Visible = true;
+            }
+            else
+            {
+                _darkElixirCell.Visible = false;
+                _statusGrid.SetCellPosition(_elapsedCell, new TableLayoutPanelCellPosition(0, 2));
+                _elapsedCell.Margin = new Padding(0, 0, 4, 0);
+                _statusGrid.SetCellPosition(
+                    _darkElixirCell,
+                    new TableLayoutPanelCellPosition(1, 2)
+                );
+            }
+        }
+        finally
+        {
+            _statusGrid.ResumeLayout();
+        }
+    }
+
+    private (Panel Cell, Label Value) AddStatusCell(
+        TableLayoutPanel grid,
+        int column,
+        int row,
+        string caption,
+        string tip
+    )
+    {
+        var cell = new Panel
+        {
+            Dock = DockStyle.Fill,
+            Margin = column == 0 ? new Padding(0, 0, 4, 0) : new Padding(4, 0, 0, 0),
+        };
+
+        var value = ClassicTheme.MakeLabel(_tips, "-", tip);
+        value.AutoSize = false;
+        value.AutoEllipsis = true;
+        value.Dock = DockStyle.Fill;
+        value.TextAlign = ContentAlignment.TopLeft;
+        value.Margin = Padding.Empty;
+
+        var header = ClassicTheme.MakeLabel(_tips, caption, tip);
+        header.AutoSize = false;
+        header.AutoEllipsis = true;
+        header.Dock = DockStyle.Top;
+        header.Height = 14;
+        header.TextAlign = ContentAlignment.BottomLeft;
+        header.ForeColor = ClassicTheme.MutedText;
+        header.Margin = Padding.Empty;
+
+        // Add Fill before Top so WinForms docks the caption above the value.
+        cell.Controls.Add(value);
+        cell.Controls.Add(header);
+        grid.Controls.Add(cell, column, row);
+        return (cell, value);
     }
 
     private Button MakeRunButton(string text, string tip, Padding margin, Action onClick)

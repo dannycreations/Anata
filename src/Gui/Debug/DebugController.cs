@@ -635,15 +635,13 @@ internal sealed class DebugController
     )
     {
         var frame = await device.CaptureAsync(cancellationToken).ConfigureAwait(false);
-        var gold = Reader.ReadLoot(frame, ScreenCatalog.VillageGold, cancellationToken);
-        var elixir = Reader.ReadLoot(frame, ScreenCatalog.VillageElixir, cancellationToken);
-        var dark = Reader.ReadLoot(frame, ScreenCatalog.VillageDarkElixir, cancellationToken);
-        var builders = Reader.ReadBuilders(frame, cancellationToken);
+        var resources = VillageResources.Read(frame, cancellationToken);
         logger.Info(
-            $"OCR loot read: G={gold.Value} (valid={gold.Valid}), E={elixir.Value} (valid={elixir.Valid}), DE={dark.Value} (valid={dark.Valid})"
-        );
-        logger.Info(
-            $"OCR builders read: {builders.Free}/{builders.Total} free (valid={builders.Valid})"
+            $"OCR village read: G={VillageResources.FormatAmount(resources.Gold)}, "
+                + $"E={VillageResources.FormatAmount(resources.Elixir)}, "
+                + $"DE={VillageResources.FormatAmount(resources.DarkElixir)} (hasDark={resources.HasDarkElixir}), "
+                + $"Gems={VillageResources.FormatAmount(resources.Gems)}, "
+                + $"Builders={VillageResources.FormatBuilders(resources.Builders)}"
         );
     }
 

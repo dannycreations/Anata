@@ -88,6 +88,94 @@ public sealed class ScreenReaderTests
     }
 
     [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void ReadVillageResources_HandlesDarkElixirPresenceAndSelectsGemsRegion(
+        bool hasDarkElixir
+    )
+    {
+        const int width = AppConstants.ScreenWidth;
+        const int height = AppConstants.ScreenHeight;
+        var pixels = new byte[width * height * 4];
+        for (var offset = 3; offset < pixels.Length; offset += 4)
+        {
+            pixels[offset] = 255;
+        }
+
+        var source = LoadBattleLoot("1795932037353", "gold");
+        StampGlyph(
+            pixels,
+            width,
+            source,
+            ScreenCatalog.VillageGold.X + 3,
+            ScreenCatalog.VillageGold.Y + 1,
+            count: 1
+        );
+        StampGlyph(
+            pixels,
+            width,
+            source,
+            ScreenCatalog.VillageElixir.X + 3,
+            ScreenCatalog.VillageElixir.Y + 1,
+            count: 3
+        );
+        StampGlyph(
+            pixels,
+            width,
+            source,
+            ScreenCatalog.VillageGemsWithoutDarkElixir.X + 3,
+            ScreenCatalog.VillageGemsWithoutDarkElixir.Y + 1,
+            count: 2
+        );
+        StampGlyph(
+            pixels,
+            width,
+            source,
+            ScreenCatalog.VillageGemsWithDarkElixir.X + 3,
+            ScreenCatalog.VillageGemsWithDarkElixir.Y + 1,
+            count: 1
+        );
+
+        var buildersCrop = ScreenFixtures.LoadPng(
+            Path.Combine(
+                AppContext.BaseDirectory,
+                "Screen",
+                "Fixtures",
+                "Builders",
+                "1797705955615.png"
+            )
+        );
+        EmbedRegion(pixels, width, buildersCrop, ScreenCatalog.VillageBuilder);
+
+        if (hasDarkElixir)
+        {
+            var darkIconIndex = (96 * width + 828) * 4;
+            pixels[darkIconIndex] = 0x4F;
+            pixels[darkIconIndex + 1] = 0x3C;
+            pixels[darkIconIndex + 2] = 0x57;
+            pixels[darkIconIndex + 3] = 255;
+        }
+
+        var resources = VillageResources.Read(new ImageFrame(pixels, width, height));
+
+        Assert.Equal(8L, resources.Gold);
+        Assert.Equal(888L, resources.Elixir);
+        Assert.Equal(hasDarkElixir, resources.HasDarkElixir);
+        Assert.Equal(hasDarkElixir ? 88L : null, resources.DarkElixir);
+        Assert.Equal(hasDarkElixir ? 8L : 88L, resources.Gems);
+        Assert.Equal((0, 2), resources.Builders);
+    }
+
+    [Fact]
+    public void FormatVillageResources_FormatsValuesAndMissingPlaceholders()
+    {
+        Assert.Equal("-", VillageResources.FormatAmount(null));
+        Assert.Equal("1,234,567", VillageResources.FormatAmount(1_234_567));
+        Assert.Equal("-", VillageResources.FormatBuilders(null));
+        Assert.Equal("3/5", VillageResources.FormatBuilders((3, 5)));
+    }
+
+    [Theory]
     [InlineData("3/7", 3, 7, true)]
     [InlineData("9#6", 0, 0, false)]
     [InlineData("0#0", 0, 0, false)]
@@ -384,7 +472,35 @@ public sealed class ScreenReaderTests
         pixels[offset] = (byte)((rgb >> 16) & 0xFF);
         pixels[offset + 1] = (byte)((rgb >> 8) & 0xFF);
         pixels[offset + 2] = (byte)(rgb & 0xFF);
-        pixels[offset + 3] = 0xFF;
+        pixels[offset + 3] = 255;
+    }
+
+    private static void StampGlyph(
+        byte[] pixels,
+        int frameWidth,
+        ImageFrame source,
+        int targetX,
+        int targetY,
+        int count
+    )
+    {
+        const int glyphX = 24;
+        const int glyphWidth = 9;
+        for (var digit = 0; digit < count; digit++)
+        {
+            var xOffset = targetX + digit * 11;
+            for (var y = 2; y < 17; y++)
+            {
+                for (var x = 0; x < glyphWidth; x++)
+                {
+                    var sourceIndex = (y * source.Width + glyphX + x) * 4;
+                    var targetIndex = ((targetY + y - 2) * frameWidth + xOffset + x) * 4;
+                    pixels[targetIndex] = source.Rgba[sourceIndex];
+                    pixels[targetIndex + 1] = source.Rgba[sourceIndex + 1];
+                    pixels[targetIndex + 2] = source.Rgba[sourceIndex + 2];
+                }
+            }
+        }
     }
 
     private static void EmbedRegion(
@@ -422,9 +538,9 @@ public sealed class ScreenReaderTests
     private static Rectangle BattleLootTarget(string field) =>
         field switch
         {
-            "gold" => ScreenCatalog.VillageGold,
-            "elixir" => ScreenCatalog.VillageElixir,
-            _ => ScreenCatalog.VillageDarkElixir,
+            "gold" => ScreenCatalog.BattleGold,
+            "elixir" => ScreenCatalog.BattleElixir,
+            _ => ScreenCatalog.BattleDarkElixir,
         };
 
     private static ImageFrame LoadBattleLoot(string image, string field) =>
