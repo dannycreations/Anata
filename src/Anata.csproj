@@ -28,10 +28,7 @@
   </ItemGroup>
 
   <ItemGroup>
-    <EmbeddedResource
-      Include="../Assets/Ocr/listSymbols.bin"
-      LogicalName="Anata.Ocr.listSymbols.bin"
-    />
+    <EmbeddedResource Include="../Assets/Ocr/weights.bin" LogicalName="Anata.Ocr.weights.bin" />
   </ItemGroup>
 
   <ItemGroup>

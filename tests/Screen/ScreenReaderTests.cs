@@ -10,43 +10,11 @@ public sealed class ScreenReaderTests
 {
     private const string BattleLootCategory = "BattleLoot";
 
-    [Fact]
-    public void Tables_LoadsOnlyUsedTables()
-    {
-        Assert.Equal(17, Reader.Tables.Count);
-        Assert.Contains("coc-build", Reader.Tables.Keys);
-        Assert.Contains("coc-Builders", Reader.Tables.Keys);
-        Assert.Contains("coc-tbb", Reader.Tables.Keys);
-        Assert.Contains("coc-overalldamage", Reader.Tables.Keys);
-        Assert.Contains(((byte)255, (byte)255, (byte)255), Reader.Tables["coc-t-s"].Prototypes);
-    }
-
-    [Fact]
-    public void ReadRegion_RendersDamageGlyphs()
-    {
-        var frame = RenderGlyphs(
-            "coc-overalldamage",
-            "85",
-            glyphWidth: 24,
-            glyphHeight: 32,
-            padding: 4,
-            gap: 3
-        );
-
-        var text = Reader.ReadRegion(
-            frame,
-            new Rectangle(0, 0, frame.Width, frame.Height),
-            "coc-overalldamage"
-        );
-
-        Assert.Equal("85", text);
-    }
-
     [Theory]
     [InlineData("1797180175005-damage", "54")]
     [InlineData("1796622641753-damage", "53")]
     [InlineData("1796582327833-damage", "0")]
-    public void ReadRegion_Damage_ExcludesPercentSign_FromRealBattle(
+    public void ReadDamage_ReadsValueWithoutPercentSign_FromRealBattle(
         string fixture,
         string expected
     )
@@ -61,7 +29,8 @@ public sealed class ScreenReaderTests
             )
         );
         var frame = EmbedAt(crop, ScreenCatalog.BattleDamage);
-        var text = Reader.ReadRegion(frame, ScreenCatalog.BattleDamage, "coc-overalldamage");
+
+        var text = Reader.ReadDamageText(frame);
 
         Assert.Equal(expected, text);
     }
@@ -91,38 +60,38 @@ public sealed class ScreenReaderTests
             )
         );
 
-        var text = Reader.ReadRegion(
-            frame,
-            new Rectangle(0, 0, frame.Width, frame.Height),
-            "coc-t-s",
-            skipCenterX: 15
-        );
+        var text = Reader.ReadQuantity(frame, new Rectangle(0, 0, frame.Width, frame.Height));
 
         Assert.Equal(expected, text);
     }
 
     [Fact]
-    public void ReadRegion_RendersBuildLetterGlyph()
+    public void ReadBuilders_ReadsFreeAndTotal_FromRealBadge()
     {
-        var frame = RenderGlyphs("coc-build", "A");
-
-        var text = Reader.ReadRegion(
-            frame,
-            new Rectangle(0, 0, frame.Width, frame.Height),
-            "coc-build"
+        var crop = ScreenFixtures.LoadPng(
+            Path.Combine(
+                AppContext.BaseDirectory,
+                "Screen",
+                "Fixtures",
+                "Builders",
+                "1797705955615.png"
+            )
         );
+        var frame = EmbedAt(crop, ScreenCatalog.VillageBuilder);
 
-        Assert.Equal("A", text);
+        var (free, total, valid) = Reader.ReadBuilders(frame);
+
+        Assert.True(valid);
+        Assert.Equal(0, free);
+        Assert.Equal(2, total);
     }
 
     [Theory]
-    [InlineData("3#7", 3, 7, true)]
-    [InlineData("0#6", 0, 6, true)]
-    [InlineData("7#7", 7, 7, true)]
+    [InlineData("3/7", 3, 7, true)]
     [InlineData("9#6", 0, 0, false)]
     [InlineData("0#0", 0, 0, false)]
-    [InlineData("3/7", 0, 0, false)]
     [InlineData("3#7#9", 0, 0, false)]
+    [InlineData("3/7/9", 0, 0, false)]
     [InlineData("abc", 0, 0, false)]
     [InlineData("", 0, 0, false)]
     public void ParseBuilders_ParsesFreeTotalCounts(string text, int free, int total, bool valid)
@@ -137,7 +106,8 @@ public sealed class ScreenReaderTests
     [InlineData("+-.,", null)]
     [InlineData("0", 0)]
     [InlineData("42", 42)]
-    [InlineData(" 1,234 ", 1234)]
+    [InlineData("1 872 318", 1872318)]
+    [InlineData("+282000", 282000)]
     [InlineData("12x", null)]
     [InlineData("99999999999", null)]
     [InlineData("\u0661\u0662", null)]
@@ -146,20 +116,17 @@ public sealed class ScreenReaderTests
         int? expected
     )
     {
-        Assert.Equal(expected, OcrNumericText.TryParseDigits(text));
+        Assert.Equal(expected, Reader.TryParseDigits(text));
     }
 
-    [Fact]
-    public void ReadBuilders_RendersBuildersGlyphs()
+    [Theory]
+    [InlineData("0%", 0)]
+    [InlineData("53%", 53)]
+    [InlineData("54%", 54)]
+    [InlineData("100%", 100)]
+    public void ParseDamage_ClampsAndStripsPercent(string text, int expected)
     {
-        var rendered = RenderGlyphs(Reader.BuildersTable, "2#5");
-        var frame = EmbedAt(rendered, ScreenCatalog.VillageBuilder);
-
-        var (free, total, valid) = Reader.ReadBuilders(frame);
-
-        Assert.True(valid);
-        Assert.Equal(2, free);
-        Assert.Equal(5, total);
+        Assert.Equal(expected, Reader.ParseDamage(text));
     }
 
     [Theory]
@@ -330,69 +297,6 @@ public sealed class ScreenReaderTests
                 crop.Width * 4
             );
         }
-    }
-
-    internal static ImageFrame RenderGlyphs(
-        string tableName,
-        string text,
-        int glyphWidth = 11,
-        int glyphHeight = 16,
-        int padding = 1,
-        int gap = 1
-    )
-    {
-        var glyphs = text.Select(name =>
-                Reader.Tables[tableName].Glyphs.First(glyph => glyph.Name == name.ToString())
-            )
-            .ToArray();
-        const int boxWidth = 24;
-        const int boxHeight = 32;
-        var width = glyphs.Length * glyphWidth + gap * (glyphs.Length - 1) + padding * 2;
-        var height = glyphHeight + padding * 2;
-        var pixels = new byte[width * height * 4];
-        for (var offset = 3; offset < pixels.Length; offset += 4)
-        {
-            pixels[offset] = 255;
-        }
-
-        var x = padding;
-        foreach (var glyph in glyphs)
-        {
-            for (var gy = 0; gy < glyphHeight; gy++)
-            {
-                for (var gx = 0; gx < glyphWidth; gx++)
-                {
-                    var srcY0 = gy * boxHeight / glyphHeight;
-                    var srcY1 = Math.Max(srcY0 + 1, (gy + 1) * boxHeight / glyphHeight);
-                    var srcX0 = gx * boxWidth / glyphWidth;
-                    var srcX1 = Math.Max(srcX0 + 1, (gx + 1) * boxWidth / glyphWidth);
-                    var on = false;
-                    for (var sy = srcY0; sy < srcY1 && !on; sy++)
-                    {
-                        for (var sx = srcX0; sx < srcX1; sx++)
-                        {
-                            var cell = sy * boxWidth + sx;
-                            if ((glyph.Fitted[cell >> 6] >> (cell & 63) & 1) != 0)
-                            {
-                                on = true;
-                                break;
-                            }
-                        }
-                    }
-                    if (!on)
-                    {
-                        continue;
-                    }
-                    var index = ((padding + gy) * width + x + gx) * 4;
-                    pixels[index] = 255;
-                    pixels[index + 1] = 255;
-                    pixels[index + 2] = 255;
-                    pixels[index + 3] = 255;
-                }
-            }
-            x += glyphWidth + gap;
-        }
-        return new ImageFrame(pixels, width, height);
     }
 
     public static IEnumerable<object[]> BattleLootCases()

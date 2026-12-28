@@ -725,14 +725,8 @@ internal sealed partial class HomeVillageWorkflow
         var anchorY = anchor.Center.Y;
 
         var smallRegion = ScreenCatalog.QuantityRegion(anchorX, anchorY, small: true);
-        var smallRaw = Reader.ReadRegion(
-            frame,
-            smallRegion,
-            Reader.QuantitySmallTable,
-            skipCenterX: anchorX - smallRegion.X,
-            cancellationToken: cancellationToken
-        );
-        var smallQuantity = OcrNumericText.TryParseDigits(smallRaw);
+        var smallRaw = Reader.ReadQuantity(frame, smallRegion, cancellationToken);
+        var smallQuantity = Reader.TryParseDigits(smallRaw);
         if (smallQuantity is > 0)
         {
             ocrDetail = $"small='{smallRaw}'";
@@ -740,14 +734,8 @@ internal sealed partial class HomeVillageWorkflow
         }
 
         var bigRegion = ScreenCatalog.QuantityRegion(anchorX, anchorY, small: false);
-        var bigRaw = Reader.ReadRegion(
-            frame,
-            bigRegion,
-            Reader.QuantityBigTable,
-            skipCenterX: anchorX - bigRegion.X,
-            cancellationToken: cancellationToken
-        );
-        var bigQuantity = OcrNumericText.TryParseDigits(bigRaw);
+        var bigRaw = Reader.ReadQuantity(frame, bigRegion, cancellationToken);
+        var bigQuantity = Reader.TryParseDigits(bigRaw);
         ocrDetail = $"small='{smallRaw}',big='{bigRaw}',anchor=({anchorX},{anchorY})";
         return bigQuantity is > 0 ? bigQuantity : smallQuantity ?? bigQuantity;
     }

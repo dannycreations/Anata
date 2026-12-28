@@ -1,102 +1,177 @@
 using System.Drawing;
 using System.Globalization;
-using System.Numerics;
 using System.Text;
 using Anata.Catalog;
 
 namespace Anata.Core;
 
-internal sealed record SymbolGlyph(string Name, ulong[] Fitted, ulong[] Dilated);
-
-internal sealed record SymbolTable(
-    (byte Red, byte Green, byte Blue)[] Prototypes,
-    SymbolGlyph[] Glyphs,
-    int MaxGlyphWidth
-);
-
-internal static class Reader
+internal sealed class Reader
 {
-    private const string ResourceName = "Anata.Ocr.listSymbols.bin";
-    private const int BoxWidth = 24;
-    private const int BoxHeight = 32;
-    private const int BoxCells = BoxWidth * BoxHeight;
+    private const int BW = 24,
+        BH = 32,
+        Cells = BW * BH,
+        Waves = 124,
+        Pool = Waves + 48,
+        NGeom = 6,
+        MaxGroup = 6,
+        OutlineDark = 55;
+    private const double SkipPenalty = 0.05,
+        ClassWeight = 0.1,
+        OutlineLine = 0.85,
+        OutlineKeep = 0.50;
+    private static readonly double[][] Basis = BuildBasis();
+    private static readonly Lazy<Reader> Shared = new(LoadDefault);
 
-    private const int BoxWords = BoxCells / 64;
-    private const uint RowMask = (1u << BoxWidth) - 1;
-    private const int StackMaskLimit = 2048;
-    private const int StackColumnLimit = 512;
-    private const double AcceptScore = 0.42;
-    private const int MaxAcceptDistance = (int)(AcceptScore * 2 * BoxCells);
-    private const int PrototypeToleranceSquared = 40 * 40;
-    private const int SpaceGap = 8;
+    private readonly (byte R, byte G, byte B)[] colors;
+    private readonly int tolerance;
+    private readonly double space,
+        maxWidth;
+    private readonly string[] symbols;
+    private readonly byte[] ids;
+    private readonly double[][] weights;
+    private readonly double[] bias;
 
-    private const string BuildTable = "coc-build";
+    private readonly record struct Run(int Y, int X0, int X1);
 
-    public const string BuildersTable = "coc-Builders";
+    private readonly record struct Box(int X0, int Y0, int X1, int Y1);
 
-    private const string DamageTable = "coc-overalldamage";
+    public Reader(Stream stream)
+    {
+        ArgumentNullException.ThrowIfNull(stream);
+        using var r = new BinaryReader(stream, Encoding.UTF8, leaveOpen: true);
+        if (
+            !ReadExact(r, 4).AsSpan().SequenceEqual("FOCR"u8)
+            || r.ReadUInt16() != 1
+            || r.ReadByte() != BW
+            || r.ReadByte() != BH
+        )
+        {
+            throw new InvalidDataException("Not a FOCR v1 model.");
+        }
 
-    public const string QuantitySmallTable = "coc-t-s";
+        int k = r.ReadUInt16(),
+            nwave = r.ReadByte(),
+            bits = r.ReadByte(),
+            ngeom = r.ReadByte();
+        if (ngeom != NGeom || bits is < 1 or > 8)
+            throw new InvalidDataException("Not a FOCR v1 model.");
 
-    public const string QuantityBigTable = "coc-t-b";
+        colors = new (byte, byte, byte)[r.ReadByte()];
+        for (var i = 0; i < colors.Length; i++)
+            colors[i] = (r.ReadByte(), r.ReadByte(), r.ReadByte());
+        tolerance = r.ReadByte();
+        space = r.ReadSingle();
+        maxWidth = r.ReadSingle();
 
-    public const string BbQuantityTable = "coc-tbb";
+        symbols = new string[k];
+        for (var i = 0; i < k; i++)
+            symbols[i] = Encoding.UTF8.GetString(ReadExact(r, r.ReadByte()));
 
-    private static readonly string[] LootTables =
-    [
-        "coc-purenumber",
-        "coc-loot",
-        "coc-report-loot",
-        "coc-ms",
-        "coc-v-g",
-        "coc-v-e",
-        "coc-v-de",
-        QuantitySmallTable,
-        QuantityBigTable,
-        "coc-bonus",
-        "coc-donate",
-        "coc-forge",
-        "coc-ccgold",
-    ];
+        ids = ReadExact(r, nwave);
+        if (ids.Any(id => id >= Pool))
+            throw new InvalidDataException("Invalid feature id in FOCR model.");
 
-    private static readonly HashSet<string> NeededTables = new(
-        LootTables.Concat([BuildTable, DamageTable, BuildersTable, BbQuantityTable]),
-        StringComparer.OrdinalIgnoreCase
-    );
+        var nf = nwave + NGeom;
+        var scales = new double[nf];
+        for (var i = 0; i < nf; i++)
+            scales[i] = (double)r.ReadHalf();
+        bias = new double[k + 1];
+        for (var i = 0; i <= k; i++)
+            bias[i] = (double)r.ReadHalf();
 
-    private sealed record OcrData(
-        IReadOnlyDictionary<string, SymbolTable> Tables,
-        SymbolGlyph[] LootGlyphs
-    );
+        var packed = ReadExact(r, (nf * (k + 1) * bits + 7) / 8);
+        weights = new double[k + 1][];
+        for (var c = 0; c <= k; c++)
+        {
+            weights[c] = new double[nf];
+            for (var f = 0; f < nf; f++)
+            {
+                var at = (f * (k + 1) + c) * bits;
+                var raw = 0;
+                for (var b = 0; b < bits; b++)
+                    raw |= ((packed[(at + b) >> 3] >> ((at + b) & 7)) & 1) << b;
+                weights[c][f] = (raw - (1 << (bits - 1))) * scales[f];
+            }
+        }
+    }
 
-    private static readonly Lazy<OcrData> SharedData = new(LoadData);
+    private static Reader LoadDefault()
+    {
+        using var stream = typeof(Reader).Assembly.GetManifestResourceStream(
+            "Anata.Ocr.weights.bin"
+        )
+            ?? throw new InvalidOperationException(
+                "Embedded OCR resource 'Anata.Ocr.weights.bin' is missing."
+            );
+        return new Reader(stream);
+    }
 
-    internal static IReadOnlyDictionary<string, SymbolTable> Tables => SharedData.Value.Tables;
+    internal static Reader Default => Shared.Value;
 
-    public static string ReadRegion(
+    public string Read(
         ImageFrame frame,
         Rectangle region,
-        string tableName,
-        int? skipCenterX = null,
+        Func<string, bool>? allow = null,
+        (byte R, byte G, byte B)[]? textColors = null,
+        double? maxGap = null,
+        int? capHeight = null,
+        int? tolerance = null,
         CancellationToken cancellationToken = default
     )
     {
         ArgumentNullException.ThrowIfNull(frame);
-        ArgumentException.ThrowIfNullOrWhiteSpace(tableName);
-        cancellationToken.ThrowIfCancellationRequested();
+        var clip = Rectangle.Intersect(region, new Rectangle(0, 0, frame.Width, frame.Height));
+        if (clip.IsEmpty)
+            return string.Empty;
 
-        var trimTrailingPercent = string.Equals(
-            tableName,
-            DamageTable,
-            StringComparison.OrdinalIgnoreCase
-        );
-        return ReadText(
-            frame,
-            region,
-            tableName,
-            trimTrailingPercent ? null : skipCenterX,
-            trimTrailingPercent
-        );
+        var activeColors = textColors is { Length: > 0 } ? textColors : colors;
+        var activeTolerance = tolerance ?? this.tolerance;
+        var tolSq = activeTolerance * activeTolerance;
+        ReadOnlySpan<byte> rgba = frame.Rgba;
+        var mask = new bool[clip.Height][];
+        for (var y = 0; y < clip.Height; y++)
+        {
+            mask[y] = new bool[clip.Width];
+            if (activeTolerance < 0)
+                continue;
+            for (var x = 0; x < clip.Width; x++)
+            {
+                var p = ((clip.Y + y) * frame.Width + clip.X + x) * 4;
+                foreach (var (cr, cg, cb) in activeColors)
+                {
+                    int dr = rgba[p] - cr,
+                        dg = rgba[p + 1] - cg,
+                        db = rgba[p + 2] - cb;
+                    if (dr * dr + dg * dg + db * db <= tolSq)
+                    {
+                        mask[y][x] = true;
+                        break;
+                    }
+                }
+            }
+        }
+
+        var allowed = Enumerable
+            .Range(0, symbols.Length)
+            .Where(i => allow?.Invoke(symbols[i]) ?? true)
+            .ToArray();
+        var lines = new List<string>();
+        foreach (var (top, bottom) in SplitLines(mask))
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            var text = ReadLine(
+                mask[top..bottom],
+                frame,
+                clip.X,
+                clip.Y + top,
+                allowed,
+                maxGap,
+                capHeight
+            );
+            if (text.Length > 0)
+                lines.Add(text);
+        }
+        return string.Join('\n', lines);
     }
 
     public static (long Value, bool Valid) ReadLoot(
@@ -105,77 +180,92 @@ internal static class Reader
         CancellationToken cancellationToken = default
     )
     {
-        ArgumentNullException.ThrowIfNull(frame);
-        cancellationToken.ThrowIfCancellationRequested();
-        var direct = ReadLootDigits(frame, region);
-        if (direct.Valid)
-        {
-            return direct;
-        }
-
-        return ReadFormattedLoot(frame, region);
+        var text = Default.Read(frame, region, cancellationToken: cancellationToken);
+        var value = TryParseLong(text);
+        return value is { } parsed ? (parsed, true) : (0L, false);
     }
 
     public static int ReadBonusPercent(
         ImageFrame frame,
         Rectangle region,
         CancellationToken cancellationToken = default
-    )
-    {
-        var text = ReadRegion(
-            frame,
-            region,
-            "coc-purenumber",
-            cancellationToken: cancellationToken
-        );
-        return OcrNumericText.TryParseDigits(text) ?? 0;
-    }
-
-    public static (int Free, int Total, bool Valid) ReadBuilders(
-        ImageFrame frame,
-        CancellationToken cancellationToken = default
-    )
-    {
-        var text = ReadRegion(
-            frame,
-            ScreenCatalog.VillageBuilder,
-            BuildersTable,
-            cancellationToken: cancellationToken
-        );
-        return ParseBuilders(text);
-    }
+    ) =>
+        TryParseDigits(
+            Default.Read(frame, region, allow: IsDigit, cancellationToken: cancellationToken)
+        ) ?? 0;
 
     public static string ReadDamageText(
         ImageFrame frame,
         CancellationToken cancellationToken = default
     ) =>
-        ReadRegion(
-                frame,
-                ScreenCatalog.BattleDamage,
-                DamageTable,
-                cancellationToken: cancellationToken
-            )
-            .Trim();
+        Default.Read(
+            frame,
+            ScreenCatalog.BattleDamage,
+            allow: IsDigit,
+            cancellationToken: cancellationToken
+        );
 
-    internal static (int Free, int Total, bool Valid) ParseBuilders(string? text)
+    public static string ReadQuantity(
+        ImageFrame frame,
+        Rectangle region,
+        CancellationToken cancellationToken = default
+    ) => Default.Read(frame, region, allow: IsDigit, cancellationToken: cancellationToken);
+
+    public static (int Free, int Total, bool Valid) ReadBuilders(
+        ImageFrame frame,
+        CancellationToken cancellationToken = default
+    ) =>
+        ParseBuilders(
+            Default.Read(frame, ScreenCatalog.VillageBuilder, cancellationToken: cancellationToken)
+        );
+
+    public static int ParseQuantity(string? text)
+    {
+        if (string.IsNullOrEmpty(text))
+        {
+            return 0;
+        }
+
+        long value = 0;
+        foreach (var character in text)
+        {
+            if (character is >= '0' and <= '9')
+            {
+                value = (value * 10) + (character - '0');
+                if (value > int.MaxValue)
+                {
+                    return 0;
+                }
+            }
+        }
+
+        return (int)value;
+    }
+
+    public static int ParseDamage(string? text) => Math.Clamp(ParseQuantity(text), 0, 100);
+
+    public static int? TryParseDigits(string? text) =>
+        TryParseLong(text) is { } value && value <= int.MaxValue ? (int)value : null;
+
+    public static (int Free, int Total, bool Valid) ParseBuilders(string? text)
     {
         if (string.IsNullOrWhiteSpace(text))
         {
             return (0, 0, false);
         }
 
-        var parts = text.Split('#');
+        var parts = text.Split('/');
         if (
             parts.Length != 2
             || !int.TryParse(
                 parts[0].Trim(),
-                NumberStyles.Integer,
+                NumberStyles.None,
                 CultureInfo.InvariantCulture,
                 out var free
             )
             || !int.TryParse(
                 parts[1].Trim(),
-                NumberStyles.Integer,
+                NumberStyles.None,
                 CultureInfo.InvariantCulture,
                 out var total
             )
@@ -184,858 +274,656 @@ internal static class Reader
             return (0, 0, false);
         }
 
-        var valid = total >= 1 && free >= 0 && free <= total;
+        var valid = total >= 1 && free <= total;
         return valid ? (free, total, true) : (0, 0, false);
     }
 
-    private static string ReadText(
-        ImageFrame frame,
-        Rectangle region,
-        string tableName,
-        int? skipCenterX,
-        bool trimTrailingPercent
-    )
+    public static long? TryParseLong(string? text)
     {
-        if (!Tables.TryGetValue(tableName, out var table) || table.Prototypes.Length == 0)
-        {
-            return string.Empty;
-        }
-
-        var clipped = Clip(frame, region);
-        if (clipped.IsEmpty)
-        {
-            return string.Empty;
-        }
-
-        var width = clipped.Width;
-        var height = clipped.Height;
-        var cellCount = width * height;
-        var mask = cellCount <= StackMaskLimit ? stackalloc bool[cellCount] : new bool[cellCount];
-        var columns = width <= StackColumnLimit ? stackalloc int[width] : new int[width];
-        BuildMaskAndColumns(frame, clipped, table.Prototypes, mask, columns, topRow: 0, height);
-
-        // The damage display is "<number>%" with the percent sign as the
-        // trailing run. The percent run is wider than any single digit glyph
-        // (MaxGlyphWidth), so it can be identified and trimmed (along with
-        // the gap before it) without affecting legitimate digit runs. This
-        // keeps OCR returning only the numeric portion regardless of
-        // horizontal alignment.
-        var readWidth = trimTrailingPercent
-            ? TrimTrailingPercentWidth(columns, width, table.MaxGlyphWidth)
-            : width;
-
-        List<(int Left, int Right)>? runs = null;
-        var limit = Math.Max(24, (int)(table.MaxGlyphWidth * 1.6));
-        for (var x = 0; TryNextRun(columns, readWidth, ref x, out var left, out var right); )
-        {
-            runs ??= [];
-            SplitRun(columns, left, right, limit, runs);
-        }
-
-        if (runs is null)
-        {
-            return string.Empty;
-        }
-
-        var glyphs = table.Glyphs;
-        var text = new StringBuilder(runs.Count);
-        var previousRight = -1;
-        Span<uint> fittedRows = stackalloc uint[BoxHeight];
-        Span<uint> dilatedRows = stackalloc uint[BoxHeight];
-        Span<ulong> packedFitted = stackalloc ulong[BoxWords];
-        Span<ulong> packedDilated = stackalloc ulong[BoxWords];
-
-        foreach ((var left, var right) in runs)
-        {
-            if (
-                !FitSegment(
-                    mask,
-                    width,
-                    left,
-                    right,
-                    fittedRows,
-                    out var segmentHeight,
-                    rowTop: 0,
-                    height
-                )
-                || segmentHeight < 2
-            )
-            {
-                continue;
-            }
-            if (
-                skipCenterX is { } center
-                && left <= center
-                && center <= right
-                && right - left + 1 <= 14
-            )
-            {
-                skipCenterX = null;
-                continue;
-            }
-            var name = Classify(fittedRows, dilatedRows, packedFitted, packedDilated, glyphs);
-            if (name is null)
-            {
-                continue;
-            }
-            if (text.Length > 0 && previousRight >= 0 && left - previousRight >= SpaceGap)
-            {
-                text.Append(' ');
-            }
-            text.Append(name);
-            previousRight = right;
-        }
-        return text.ToString();
-    }
-
-    private static int TrimTrailingPercentWidth(
-        ReadOnlySpan<int> columns,
-        int width,
-        int maxGlyphWidth
-    )
-    {
-        var lastRight = width - 1;
-        while (lastRight >= 0 && columns[lastRight] == 0)
-        {
-            lastRight--;
-        }
-        if (lastRight < 0)
-        {
-            return width;
-        }
-
-        var lastLeft = lastRight;
-        while (lastLeft > 0 && columns[lastLeft - 1] > 0)
-        {
-            lastLeft--;
-        }
-
-        var percentRunWidth = lastRight - lastLeft + 1;
-        if (percentRunWidth <= maxGlyphWidth || percentRunWidth > maxGlyphWidth + 6)
-        {
-            return width;
-        }
-
-        for (var x = lastLeft - 1; x >= 0; x--)
-        {
-            if (columns[x] > 0)
-            {
-                return lastLeft;
-            }
-        }
-
-        return width;
-    }
-
-    private static (long Value, bool Valid) ReadFormattedLoot(ImageFrame frame, Rectangle region)
-    {
-        // Large loot values render thousands separators as spaces or 'b' glyphs.
-        var text = ReadRegion(frame, region, "coc-loot");
-        if (text.IndexOf(' ') < 0 && text.IndexOf('b') < 0)
-        {
-            return (0L, false);
-        }
-
-        Span<char> digits = stackalloc char[text.Length];
-        var digitCount = 0;
-        foreach (var character in text)
-        {
-            if (character is >= '0' and <= '9')
-            {
-                digits[digitCount++] = character;
-            }
-        }
-
-        if (digitCount == 0)
-        {
-            return (0L, false);
-        }
-
-        if (
-            !long.TryParse(
-                digits[..digitCount],
-                NumberStyles.None,
-                CultureInfo.InvariantCulture,
-                out var value
-            )
-        )
-        {
-            return (0L, false);
-        }
-
-        return (value, true);
-    }
-
-    private static (long Value, bool Valid) ReadLootDigits(ImageFrame frame, Rectangle region)
-    {
-        var clipped = Clip(frame, region);
-        if (clipped.IsEmpty || clipped.Width < 20 || clipped.Height < 12)
-        {
-            return (0L, false);
-        }
-
-        var width = clipped.Width;
-        var height = clipped.Height;
-        var top = height / 10;
-        var bottom = height * 17 / 20;
-        var cellCount = width * height;
-        Span<bool> mask =
-            cellCount <= StackMaskLimit ? stackalloc bool[cellCount] : new bool[cellCount];
-        Span<int> columns = width <= StackColumnLimit ? stackalloc int[width] : new int[width];
-        BuildMaskAndColumns(frame, clipped, prototypes: null, mask, columns, top, bottom);
-
-        var lootGlyphs = SharedData.Value.LootGlyphs;
-        var value = 0L;
-        var any = false;
-        var rejectedAfterDigit = false;
-        var previousRight = 0;
-        var first = true;
-        Span<uint> fittedRows = stackalloc uint[BoxHeight];
-        Span<uint> dilatedRows = stackalloc uint[BoxHeight];
-        Span<ulong> packedFitted = stackalloc ulong[BoxWords];
-        Span<ulong> packedDilated = stackalloc ulong[BoxWords];
-
-        for (var x = 0; TryNextRun(columns, width, ref x, out var left, out var right); )
-        {
-            var runWidth = right - left + 1;
-            if (runWidth < 3 || runWidth > 12)
-            {
-                continue;
-            }
-            if (
-                !FitSegment(
-                    mask,
-                    width,
-                    left,
-                    right,
-                    fittedRows,
-                    out var segmentHeight,
-                    top,
-                    bottom
-                )
-                || segmentHeight < 8
-                || segmentHeight > 14
-            )
-            {
-                continue;
-            }
-            if (!first && left - previousRight >= 11)
-            {
-                break;
-            }
-            first = false;
-            previousRight = right;
-            var name = Classify(fittedRows, dilatedRows, packedFitted, packedDilated, lootGlyphs);
-            if (name is not null)
-            {
-                if (rejectedAfterDigit)
-                {
-                    return (0L, false);
-                }
-                // LootGlyphs holds only single ASCII-digit names (see LoadData),
-                // so name[0] is strictly in '0'..'9' here.
-                var digit = name[0] - '0';
-                if (value > (long.MaxValue - digit) / 10)
-                {
-                    return (0L, false);
-                }
-                value = value * 10 + digit;
-                any = true;
-            }
-            else if (any)
-            {
-                rejectedAfterDigit = true;
-            }
-        }
-        return any ? (value, true) : (0L, false);
-    }
-
-    private static bool TryNextRun(
-        ReadOnlySpan<int> columns,
-        int end,
-        ref int x,
-        out int left,
-        out int right
-    )
-    {
-        while (x < end && columns[x] == 0)
-        {
-            x++;
-        }
-        if (x >= end)
-        {
-            left = right = 0;
-            return false;
-        }
-
-        left = x;
-        while (x < end && columns[x] > 0)
-        {
-            x++;
-        }
-        right = x - 1;
-        return true;
-    }
-
-    private static Rectangle Clip(ImageFrame frame, Rectangle region) =>
-        Rectangle.Intersect(region, new Rectangle(0, 0, frame.Width, frame.Height));
-
-    private static void BuildMaskAndColumns(
-        ImageFrame frame,
-        Rectangle clipped,
-        (byte Red, byte Green, byte Blue)[]? prototypes,
-        Span<bool> mask,
-        Span<int> columns,
-        int topRow,
-        int bottomRow
-    )
-    {
-        columns.Clear();
-        ReadOnlySpan<byte> rgba = frame.Rgba;
-        var width = clipped.Width;
-        var frameRowStride = frame.Width * 4;
-        var baseOffset = (clipped.Y * frame.Width + clipped.X) * 4;
-        for (var y = topRow; y < bottomRow; y++)
-        {
-            var row = rgba.Slice(baseOffset + y * frameRowStride, width * 4);
-            var maskIndex = y * width;
-            if (prototypes is null)
-            {
-                for (int x = 0, rgbaOffset = 0; x < width; x++, rgbaOffset += 4, maskIndex++)
-                {
-                    var matched = IsGlyphPixel(
-                        row[rgbaOffset],
-                        row[rgbaOffset + 1],
-                        row[rgbaOffset + 2]
-                    );
-                    mask[maskIndex] = matched;
-                    if (matched)
-                    {
-                        columns[x]++;
-                    }
-                }
-            }
-            else
-            {
-                ReadOnlySpan<(byte Red, byte Green, byte Blue)> prototypeSpan = prototypes;
-                for (int x = 0, rgbaOffset = 0; x < width; x++, rgbaOffset += 4, maskIndex++)
-                {
-                    var matched = IsPrototype(
-                        row[rgbaOffset],
-                        row[rgbaOffset + 1],
-                        row[rgbaOffset + 2],
-                        prototypeSpan
-                    );
-                    mask[maskIndex] = matched;
-                    if (matched)
-                    {
-                        columns[x]++;
-                    }
-                }
-            }
-        }
-    }
-
-    private static bool IsPrototype(
-        int red,
-        int green,
-        int blue,
-        ReadOnlySpan<(byte Red, byte Green, byte Blue)> prototypes
-    )
-    {
-        for (var i = 0; i < prototypes.Length; i++)
-        {
-            var (pr, pg, pb) = prototypes[i];
-            var dr = red - pr;
-            var dg = green - pg;
-            var db = blue - pb;
-            if (dr * dr + dg * dg + db * db <= PrototypeToleranceSquared)
-            {
-                return true;
-            }
-        }
-        return false;
-    }
-
-    private static bool IsGlyphPixel(int red, int green, int blue) =>
-        Math.Min(red, Math.Min(green, blue)) >= 200 || (red >= 245 && green >= 235 && blue <= 150);
-
-    private static void SplitRun(
-        ReadOnlySpan<int> columns,
-        int left,
-        int right,
-        int limit,
-        List<(int Left, int Right)> pieces
-    )
-    {
-        if (right - left + 1 <= limit)
-        {
-            pieces.Add((left, right));
-            return;
-        }
-        var split = WeakestColumn(columns, left, right);
-        if (split < 0)
-        {
-            pieces.Add((left, right));
-            return;
-        }
-        SplitRun(columns, left, split, limit, pieces);
-        SplitRun(columns, split + 1, right, limit, pieces);
-    }
-
-    private static int WeakestColumn(ReadOnlySpan<int> columns, int left, int right)
-    {
-        var best = -1;
-        var bestCount = int.MaxValue;
-        var center = (left + right) / 2;
-        var bestCenterDistance = int.MaxValue;
-        for (var x = left + 3; x <= right - 3; x++)
-        {
-            var count = columns[x];
-            var centerDistance = Math.Abs(x - center);
-            if (count < bestCount || (count == bestCount && centerDistance < bestCenterDistance))
-            {
-                best = x;
-                bestCount = count;
-                bestCenterDistance = centerDistance;
-            }
-        }
-        return best;
-    }
-
-    private static bool FitSegment(
-        ReadOnlySpan<bool> mask,
-        int width,
-        int left,
-        int right,
-        Span<uint> fittedRows,
-        out int segmentHeight,
-        int rowTop,
-        int rowBottom
-    )
-    {
-        var topRow = -1;
-        for (var y = rowTop; y < rowBottom && topRow < 0; y++)
-        {
-            var rowOffset = y * width;
-            for (var x = left; x <= right; x++)
-            {
-                if (mask[rowOffset + x])
-                {
-                    topRow = y;
-                    break;
-                }
-            }
-        }
-        if (topRow < 0)
-        {
-            segmentHeight = 0;
-            return false;
-        }
-
-        var bottomRow = topRow;
-        for (var y = rowBottom - 1; y > topRow && bottomRow == topRow; y--)
-        {
-            var rowOffset = y * width;
-            for (var x = left; x <= right; x++)
-            {
-                if (mask[rowOffset + x])
-                {
-                    bottomRow = y;
-                    break;
-                }
-            }
-        }
-
-        segmentHeight = bottomRow - topRow + 1;
-        // Fit straight from the full mask at the segment origin instead of
-        // copying the segment into its own array first.
-        Fit(
-            mask,
-            right - left + 1,
-            segmentHeight,
-            fittedRows,
-            originX: left,
-            originY: topRow,
-            stride: width
-        );
-        return true;
-    }
-
-    private static void Fit(
-        ReadOnlySpan<bool> mask,
-        int width,
-        int height,
-        Span<uint> rows,
-        int originX,
-        int originY,
-        int stride
-    )
-    {
-        rows.Clear();
-        if (width <= 0 || height <= 0)
-        {
-            return;
-        }
-        var scale = Math.Min((double)BoxWidth / width, (double)BoxHeight / height);
-        var scaledWidth = Math.Max(1, (int)Math.Round(width * scale));
-        var scaledHeight = Math.Max(1, (int)Math.Round(height * scale));
-        var offsetX = (BoxWidth - scaledWidth) / 2;
-        var offsetY = (BoxHeight - scaledHeight) / 2;
-        Span<int> sourceXs = stackalloc int[BoxWidth];
-        Span<int> sourceYs = stackalloc int[BoxHeight];
-        for (var x = 0; x < scaledWidth; x++)
-        {
-            sourceXs[x] = Math.Min(width - 1, (int)(x / scale));
-        }
-        for (var y = 0; y < scaledHeight; y++)
-        {
-            sourceYs[y] = Math.Min(height - 1, (int)(y / scale));
-        }
-        for (var y = 0; y < scaledHeight; y++)
-        {
-            var sourceRow = (originY + sourceYs[y]) * stride + originX;
-            uint rowBits = 0;
-            for (var x = 0; x < scaledWidth; x++)
-            {
-                if (mask[sourceRow + sourceXs[x]])
-                {
-                    rowBits |= 1u << (offsetX + x);
-                }
-            }
-            rows[offsetY + y] = rowBits;
-        }
-    }
-
-    private static void DilateRows(ReadOnlySpan<uint> rows, Span<uint> dilatedRows)
-    {
-        uint prev = 0;
-        var curr = HorizontalDilate(rows[0]);
-        for (var y = 0; y < BoxHeight - 1; y++)
-        {
-            var next = HorizontalDilate(rows[y + 1]);
-            dilatedRows[y] = prev | curr | next;
-            prev = curr;
-            curr = next;
-        }
-        dilatedRows[BoxHeight - 1] = prev | curr;
-    }
-
-    private static uint HorizontalDilate(uint row) => (row | (row << 1) | (row >> 1)) & RowMask;
-
-    private static void PackRows(ReadOnlySpan<uint> rows, Span<ulong> words)
-    {
-        for (int y = 0, w = 0; y < BoxHeight; y += 8, w += 3)
-        {
-            ulong r0 = rows[y];
-            ulong r1 = rows[y + 1];
-            ulong r2 = rows[y + 2];
-            ulong r3 = rows[y + 3];
-            ulong r4 = rows[y + 4];
-            ulong r5 = rows[y + 5];
-            ulong r6 = rows[y + 6];
-            ulong r7 = rows[y + 7];
-
-            words[w] = r0 | (r1 << 24) | (r2 << 48);
-            words[w + 1] = (r2 >> 16) | (r3 << 8) | (r4 << 32) | (r5 << 56);
-            words[w + 2] = (r5 >> 8) | (r6 << 16) | (r7 << 40);
-        }
-    }
-
-    private static ulong[] PackNew(ReadOnlySpan<uint> rows)
-    {
-        var words = new ulong[BoxWords];
-        PackRows(rows, words);
-        return words;
-    }
-
-    private static string? Classify(
-        ReadOnlySpan<uint> fittedRows,
-        Span<uint> dilatedRows,
-        Span<ulong> packedFitted,
-        Span<ulong> packedDilated,
-        ReadOnlySpan<SymbolGlyph> glyphs
-    )
-    {
-        PackRows(fittedRows, packedFitted);
-        DilateRows(fittedRows, dilatedRows);
-        PackRows(dilatedRows, packedDilated);
-        string? bestName = null;
-        var bestTotal = MaxAcceptDistance + 1;
-        foreach (var glyph in glyphs)
-        {
-            // A glyph can only win with a total distance below bestTotal
-            // (capped at MaxAcceptDistance + 1). Stop each scan once reached.
-            var first = HammingPacked(packedDilated, glyph.Fitted, bestTotal);
-            if (first >= bestTotal)
-            {
-                continue;
-            }
-
-            var second = HammingPacked(packedFitted, glyph.Dilated, bestTotal - first);
-            var total = first + second;
-            if (total >= bestTotal)
-            {
-                continue;
-            }
-
-            bestTotal = total;
-            bestName = glyph.Name;
-            if (bestTotal == 0)
-            {
-                break;
-            }
-        }
-        return bestName;
-    }
-
-    private static int HammingPacked(ReadOnlySpan<ulong> left, ulong[] right, int abortAt)
-    {
-        var count = 0;
-        for (var w = 0; w < BoxWords; w++)
-        {
-            count += BitOperations.PopCount(left[w] ^ right[w]);
-            if (count >= abortAt)
-            {
-                return count;
-            }
-        }
-        return count;
-    }
-
-    private static OcrData LoadData()
-    {
-        var tables = Load();
-        var lootGlyphs = LootTables
-            .SelectMany(table => tables[table].Glyphs)
-            .Where(glyph => glyph.Name.Length == 1 && char.IsAsciiDigit(glyph.Name[0]))
-            .Distinct(SymbolGlyphComparer.Instance)
-            .ToArray();
-        return new OcrData(tables, lootGlyphs);
-    }
-
-    private static Dictionary<string, SymbolTable> Load()
-    {
-        using var stream = typeof(Reader).Assembly.GetManifestResourceStream(ResourceName)
-            ?? throw new InvalidOperationException(
-                $"Embedded OCR resource '{ResourceName}' is missing."
-            );
-        using var reader = new BinaryReader(stream);
-        Span<byte> magic = stackalloc byte[4];
-        if (
-            stream.ReadAtLeast(magic, 4, throwOnEndOfStream: false) != 4
-            || !magic.SequenceEqual("AOCR"u8)
-        )
-        {
-            throw new InvalidOperationException("Embedded OCR resource has an invalid header.");
-        }
-        var version = reader.ReadUInt16();
-        if (version != 1)
-        {
-            throw new InvalidOperationException($"Unsupported OCR resource version {version}.");
-        }
-        var tableCount = reader.ReadUInt32();
-        var tables = new Dictionary<string, SymbolTable>(StringComparer.OrdinalIgnoreCase);
-        Span<uint> fittedRows = stackalloc uint[BoxHeight];
-        Span<uint> dilatedRows = stackalloc uint[BoxHeight];
-        bool[] maskBuffer = [];
-        byte[] packedBuffer = [];
-        for (var t = 0; t < tableCount; t++)
-        {
-            var tableName = ReadName(reader);
-            var keepTable = NeededTables.Contains(tableName);
-            var prototypeCount = reader.ReadByte();
-            (byte, byte, byte)[] prototypes;
-            if (keepTable)
-            {
-                prototypes = new (byte, byte, byte)[prototypeCount];
-                for (var i = 0; i < prototypeCount; i++)
-                {
-                    prototypes[i] = (reader.ReadByte(), reader.ReadByte(), reader.ReadByte());
-                }
-            }
-            else
-            {
-                prototypes = [];
-                SkipBytes(stream, prototypeCount * 3);
-            }
-            var glyphCount = reader.ReadUInt16();
-            var glyphs = keepTable ? new List<SymbolGlyph>(glyphCount) : null;
-            var maxGlyphWidth = 0;
-            for (var g = 0; g < glyphCount; g++)
-            {
-                if (!keepTable)
-                {
-                    SkipBytes(stream, reader.ReadByte());
-                    var skippedWidth = reader.ReadUInt16();
-                    var skippedHeight = reader.ReadUInt16();
-                    var skippedBytes = (int)(((long)skippedWidth * skippedHeight + 7) / 8);
-                    SkipBytes(stream, skippedBytes);
-                    continue;
-                }
-
-                var glyphName = ReadName(reader);
-                var width = reader.ReadUInt16();
-                var height = reader.ReadUInt16();
-                if (width == 0 || height == 0)
-                {
-                    continue;
-                }
-
-                var pixelCount = checked(width * height);
-                var packedCount = (int)(((long)pixelCount + 7) / 8);
-
-                if (packedBuffer.Length < packedCount)
-                {
-                    packedBuffer = new byte[packedCount];
-                }
-                stream.ReadExactly(packedBuffer.AsSpan(0, packedCount));
-
-                if (maskBuffer.Length < pixelCount)
-                {
-                    maskBuffer = new bool[pixelCount];
-                }
-
-                var mask = maskBuffer.AsSpan(0, pixelCount);
-                for (var i = 0; i < pixelCount; i++)
-                {
-                    mask[i] = (packedBuffer[i / 8] >> (7 - (i % 8)) & 1) != 0;
-                }
-                Fit(mask, width, height, fittedRows, originX: 0, originY: 0, stride: width);
-                var fitted = PackNew(fittedRows);
-                DilateRows(fittedRows, dilatedRows);
-                var dilated = PackNew(dilatedRows);
-                glyphs!.Add(new SymbolGlyph(glyphName, fitted, dilated));
-                maxGlyphWidth = Math.Max(maxGlyphWidth, width);
-            }
-            if (keepTable)
-            {
-                tables[tableName] = new SymbolTable(prototypes, [.. glyphs!], maxGlyphWidth);
-            }
-        }
-        return tables;
-    }
-
-    private static void SkipBytes(Stream stream, int count)
-    {
-        if (count <= 0)
-        {
-            return;
-        }
-
-        if (stream.CanSeek)
-        {
-            stream.Seek(count, SeekOrigin.Current);
-            return;
-        }
-
-        Span<byte> scratch = stackalloc byte[256];
-        var remaining = count;
-        while (remaining > 0)
-        {
-            var read = stream.Read(scratch[..Math.Min(remaining, scratch.Length)]);
-            if (read == 0)
-            {
-                break;
-            }
-
-            remaining -= read;
-        }
-    }
-
-    private static string ReadName(BinaryReader reader)
-    {
-        var length = reader.ReadByte();
-        if (length == 0)
-        {
-            return string.Empty;
-        }
-
-        Span<byte> buffer = stackalloc byte[length];
-        reader.BaseStream.ReadExactly(buffer);
-        return Encoding.UTF8.GetString(buffer);
-    }
-
-    private sealed class SymbolGlyphComparer : IEqualityComparer<SymbolGlyph>
-    {
-        public static readonly SymbolGlyphComparer Instance = new();
-
-        public bool Equals(SymbolGlyph? x, SymbolGlyph? y)
-        {
-            if (ReferenceEquals(x, y))
-            {
-                return true;
-            }
-            if (x is null || y is null)
-            {
-                return false;
-            }
-
-            return string.Equals(x.Name, y.Name, StringComparison.Ordinal)
-                && x.Fitted.AsSpan().SequenceEqual(y.Fitted)
-                && x.Dilated.AsSpan().SequenceEqual(y.Dilated);
-        }
-
-        public int GetHashCode(SymbolGlyph obj)
-        {
-            var hash = new HashCode();
-            hash.Add(obj.Name, StringComparer.Ordinal);
-            foreach (var word in obj.Fitted)
-            {
-                hash.Add(word);
-            }
-            foreach (var word in obj.Dilated)
-            {
-                hash.Add(word);
-            }
-            return hash.ToHashCode();
-        }
-    }
-}
-
-internal static class OcrNumericText
-{
-    public static int ParseQuantity(string? text) =>
-        TryAccumulateDigits(text, allowPunctuationOnly: false) ?? 0;
-
-    public static int ParseDamage(string? text) => Math.Clamp(ParseQuantity(text), 0, 100);
-
-    public static int? TryParseDigits(string? text) =>
-        TryAccumulateDigits(text, allowPunctuationOnly: true);
-
-    private static int? TryAccumulateDigits(string? text, bool allowPunctuationOnly)
-    {
-        if (string.IsNullOrEmpty(text))
+        if (string.IsNullOrWhiteSpace(text))
         {
             return null;
         }
 
+        var span = text.AsSpan().Trim();
+        if (span[0] == '+')
+        {
+            span = span[1..];
+        }
+
         long value = 0;
         var hasDigits = false;
-        foreach (var character in text)
+        foreach (var character in span)
         {
             if (character is >= '0' and <= '9')
             {
                 hasDigits = true;
-                value = (value * 10) + (character - '0');
-                if (value > int.MaxValue)
+                var digit = character - '0';
+                if (value > (long.MaxValue - digit) / 10)
                 {
                     return null;
                 }
+
+                value = (value * 10) + digit;
             }
-            else if (
-                char.IsDigit(character)
-                || (
-                    allowPunctuationOnly
-                    && !char.IsWhiteSpace(character)
-                    && character is not (',' or '.' or '+' or '-')
-                )
-            )
+            else if (character is not (' ' or '\t' or '\r' or '\n'))
             {
                 return null;
             }
         }
 
-        return hasDigits ? (int)value : null;
+        return hasDigits ? value : null;
+    }
+
+    private static bool IsDigit(string symbol) =>
+        symbol.Length == 1 && symbol[0] is >= '0' and <= '9';
+
+    private static double LogSumExp(double[] values, int[] indices)
+    {
+        var peak = double.NegativeInfinity;
+        foreach (var index in indices)
+        {
+            if (values[index] > peak)
+                peak = values[index];
+        }
+        var sum = 0.0;
+        foreach (var index in indices)
+            sum += Math.Exp(values[index] - peak);
+        return peak + Math.Log(sum);
+    }
+
+    private static byte[] ReadExact(BinaryReader reader, int count)
+    {
+        var bytes = reader.ReadBytes(count);
+        if (bytes.Length != count)
+            throw new EndOfStreamException("Truncated FOCR model stream.");
+        return bytes;
+    }
+
+    private static List<(int Top, int Bottom)> SplitLines(bool[][] mask)
+    {
+        var bands = new List<(int A, int B)>();
+        for (var y = 0; y < mask.Length; )
+        {
+            if (!mask[y].Contains(true))
+            {
+                y++;
+                continue;
+            }
+            var start = y;
+            while (y < mask.Length && mask[y].Contains(true))
+                y++;
+            bands.Add((start, y));
+        }
+        for (var changed = true; changed && bands.Count > 1; )
+        {
+            changed = false;
+            for (var i = 0; i < bands.Count && !changed; i++)
+            {
+                var (a, b) = bands[i];
+                int best = -1,
+                    bestGap = int.MaxValue;
+                foreach (var j in new[] { i - 1, i + 1 })
+                {
+                    if (j < 0 || j >= bands.Count)
+                        continue;
+                    var (c, d) = bands[j];
+                    var gap = j < i ? a - d : c - b;
+                    if (b - a <= 0.45 * (d - c) && gap <= 0.35 * (d - c) && gap < bestGap)
+                        (best, bestGap) = (j, gap);
+                }
+                if (best < 0)
+                    continue;
+                int lo = Math.Min(i, best),
+                    hi = Math.Max(i, best);
+                bands[lo] = (bands[lo].A, bands[hi].B);
+                bands.RemoveAt(hi);
+                changed = true;
+            }
+        }
+        if (bands.Count == 0)
+            return bands;
+        var tallest = bands.Max(v => v.B - v.A);
+        return bands.Where(v => v.B - v.A >= 0.4 * tallest).ToList();
+    }
+
+    private static List<List<Run>> Components(bool[][] mask)
+    {
+        var parent = new List<int>();
+        var runs = new List<Run>();
+        var previous = new List<int>();
+        int Find(int i)
+        {
+            while (parent[i] != i)
+                i = parent[i] = parent[parent[i]];
+            return i;
+        }
+        for (var y = 0; y < mask.Length; y++)
+        {
+            var current = new List<int>();
+            for (var x = 0; x < mask[y].Length; x++)
+            {
+                if (!mask[y][x])
+                    continue;
+                var x0 = x;
+                while (x + 1 < mask[y].Length && mask[y][x + 1])
+                    x++;
+                var me = runs.Count;
+                runs.Add(new Run(y, x0, x));
+                parent.Add(me);
+                foreach (var other in previous)
+                {
+                    if (runs[other].X0 <= x + 1 && runs[other].X1 >= x0 - 1)
+                        parent[Find(other)] = Find(me);
+                }
+                current.Add(me);
+            }
+            previous = current;
+        }
+        var groups = new Dictionary<int, List<Run>>();
+        var order = new List<List<Run>>();
+        for (var i = 0; i < runs.Count; i++)
+        {
+            var root = Find(i);
+            if (!groups.TryGetValue(root, out var list))
+                order.Add(groups[root] = list = []);
+            list.Add(runs[i]);
+        }
+        return order;
+    }
+
+    private static Box Bounds(IEnumerable<Run> runs) =>
+        new(runs.Min(r => r.X0), runs.Min(r => r.Y), runs.Max(r => r.X1), runs.Max(r => r.Y));
+
+    private static (int Cap, int Baseline) LineMetrics(List<Box> boxes, int? capHeight)
+    {
+        var maxH = boxes.Max(b => b.Y1 - b.Y0 + 1);
+        var big = boxes.Select(b => b.Y1 - b.Y0 + 1).Where(h => h >= 0.5 * maxH).Order().ToList();
+        var cap = Math.Max(
+            capHeight is > 0 ? capHeight.Value : big[(int)(0.75 * (big.Count - 1))],
+            4
+        );
+        var bottoms = boxes
+            .Where(b => b.Y1 - b.Y0 + 1 >= 0.6 * cap)
+            .Select(b => b.Y1 + 1)
+            .Order()
+            .ToList();
+        if (bottoms.Count == 0)
+            bottoms = boxes.Select(b => b.Y1 + 1).Order().ToList();
+        return (cap, bottoms[bottoms.Count / 2]);
+    }
+
+    private static bool[] ExteriorBackground(bool[] comp, int ph, int pw)
+    {
+        int ew = pw + 2,
+            eh = ph + 2;
+        var bg = new bool[eh * ew];
+        Array.Fill(bg, true);
+        for (var y = 0; y < ph; y++)
+        for (var x = 0; x < pw; x++)
+            if (comp[y * pw + x])
+                bg[(y + 1) * ew + x + 1] = false;
+        if (ph * pw > 20000)
+            return bg;
+
+        var reached = new bool[eh * ew];
+        var queue = new int[eh * ew];
+        int head = 0,
+            tail = 0;
+        void Enqueue(int idx)
+        {
+            if (!reached[idx] && bg[idx])
+            {
+                reached[idx] = true;
+                queue[tail++] = idx;
+            }
+        }
+        for (var x = 0; x < ew; x++)
+        {
+            Enqueue(x);
+            Enqueue((eh - 1) * ew + x);
+        }
+        for (var y = 1; y < eh - 1; y++)
+        {
+            Enqueue(y * ew);
+            Enqueue(y * ew + ew - 1);
+        }
+        while (head < tail)
+        {
+            var idx = queue[head++];
+            int y = idx / ew,
+                x = idx % ew;
+            if (y > 0)
+                Enqueue(idx - ew);
+            if (y + 1 < eh)
+                Enqueue(idx + ew);
+            if (x > 0)
+                Enqueue(idx - 1);
+            if (x + 1 < ew)
+                Enqueue(idx + 1);
+        }
+        return reached;
+    }
+
+    private static double OutlineScore(
+        List<Run> runs,
+        ImageFrame frame,
+        int xOffset,
+        int yOffset,
+        int radius,
+        int darkMax = OutlineDark
+    )
+    {
+        var b = Bounds(runs);
+        int gx0 = b.X0 + xOffset,
+            gy0 = b.Y0 + yOffset,
+            gx1 = b.X1 + xOffset,
+            gy1 = b.Y1 + yOffset;
+        int px0 = Math.Max(0, gx0 - radius),
+            py0 = Math.Max(0, gy0 - radius);
+        int px1 = Math.Min(frame.Width - 1, gx1 + radius),
+            py1 = Math.Min(frame.Height - 1, gy1 + radius);
+        int pw = px1 - px0 + 1,
+            ph = py1 - py0 + 1;
+
+        var comp = new bool[ph * pw];
+        foreach (var r in runs)
+            comp.AsSpan((r.Y + yOffset - py0) * pw + r.X0 + xOffset - px0, r.X1 - r.X0 + 1)
+                .Fill(true);
+
+        var ext = ExteriorBackground(comp, ph, pw);
+        var ew = pw + 2;
+        ReadOnlySpan<byte> rgba = frame.Rgba;
+        var lumLimit = darkMax * 1000;
+        var dark = new bool[ph * pw];
+        for (var y = 0; y < ph; y++)
+        for (var x = 0; x < pw; x++)
+        {
+            if (!ext[(y + 1) * ew + x + 1])
+                continue;
+            var p = ((py0 + y) * frame.Width + px0 + x) * 4;
+            if (299 * rgba[p] + 587 * rgba[p + 1] + 114 * rgba[p + 2] <= lumLimit)
+                dark[y * pw + x] = true;
+        }
+
+        var nearH = new bool[ph * pw];
+        for (var y = 0; y < ph; y++)
+        {
+            var row = y * pw;
+            for (var x = 0; x < pw; x++)
+            {
+                if (!dark[row + x])
+                    continue;
+                int lo = Math.Max(0, x - radius),
+                    hi = Math.Min(pw - 1, x + radius);
+                nearH.AsSpan(row + lo, hi - lo + 1).Fill(true);
+            }
+        }
+        var nearDark = new bool[ph * pw];
+        for (var y = 0; y < ph; y++)
+        {
+            var row = y * pw;
+            for (var x = 0; x < pw; x++)
+            {
+                if (!nearH[row + x])
+                    continue;
+                int lo = Math.Max(0, y - radius),
+                    hi = Math.Min(ph - 1, y + radius);
+                for (var ny = lo; ny <= hi; ny++)
+                    nearDark[ny * pw + x] = true;
+            }
+        }
+
+        int total = 0,
+            hits = 0;
+        for (var y = 0; y < ph; y++)
+        {
+            if ((y == 0 && py0 == 0) || (y == ph - 1 && py1 == frame.Height - 1))
+                continue;
+            for (var x = 0; x < pw; x++)
+            {
+                if ((x == 0 && px0 == 0) || (x == pw - 1 && px1 == frame.Width - 1))
+                    continue;
+                var idx = y * pw + x;
+                if (!comp[idx])
+                    continue;
+                var ei = (y + 1) * ew + x + 1;
+                if (!ext[ei - ew] && !ext[ei + ew] && !ext[ei - 1] && !ext[ei + 1])
+                    continue;
+                total++;
+                if (nearDark[idx])
+                    hits++;
+            }
+        }
+        return total == 0 ? 1.0 : (double)hits / total;
+    }
+
+    private static double Percentile75(List<double> values)
+    {
+        var sorted = values.Order().ToArray();
+        var pos = 0.75 * (sorted.Length - 1);
+        var lo = (int)Math.Floor(pos);
+        var hi = (int)Math.Ceiling(pos);
+        return sorted[lo] + (pos - lo) * (sorted[hi] - sorted[lo]);
+    }
+
+    private static List<List<Run>> FilterOutlined(
+        List<List<Run>> comps,
+        ImageFrame frame,
+        int xOffset,
+        int yOffset,
+        int cap
+    )
+    {
+        if (comps.Count < 2)
+            return comps;
+        var radius = Math.Clamp((int)Math.Round(0.16 * cap), 2, 5);
+        var scores = new double[comps.Count];
+        var tallScores = new List<double>();
+        for (var i = 0; i < comps.Count; i++)
+        {
+            scores[i] = OutlineScore(comps[i], frame, xOffset, yOffset, radius);
+            var b = Bounds(comps[i]);
+            if (b.Y1 - b.Y0 + 1 >= 0.6 * cap)
+                tallScores.Add(scores[i]);
+        }
+        if (tallScores.Count >= 3)
+        {
+            var strong = tallScores.Count(s => s >= OutlineLine);
+            if (
+                Percentile75(tallScores) < OutlineLine
+                && strong < Math.Max(2, tallScores.Count / 3)
+            )
+            {
+                return comps;
+            }
+        }
+        else if (tallScores.Count == 2)
+        {
+            if (tallScores.Max() < 0.90 || tallScores.Min() >= 0.30)
+                return comps;
+        }
+        else
+        {
+            return comps;
+        }
+        var kept = comps.Where((_, i) => scores[i] >= OutlineKeep).ToList();
+        return kept.Count > 0 ? kept : comps;
+    }
+
+    private static IEnumerable<List<Run>> CutWide(List<Run> runs, int cap)
+    {
+        var box = Bounds(runs);
+        if (box.X1 - box.X0 + 1 <= 0.75 * cap)
+        {
+            yield return runs;
+            yield break;
+        }
+        var column = new int[box.X1 - box.X0 + 1];
+        foreach (var r in runs)
+            for (var x = r.X0; x <= r.X1; x++)
+                column[x - box.X0]++;
+        var limit = 0.55 * (box.Y1 - box.Y0 + 1);
+        var cuts = new List<int>();
+        foreach (
+            var x in Enumerable
+                .Range(2, Math.Max(0, column.Length - 4))
+                .Where(x =>
+                    column[x] <= limit && column[x] <= column[x - 1] && column[x] <= column[x + 1]
+                )
+                .OrderBy(x => column[x])
+                .ThenBy(x => x)
+        )
+        {
+            if (cuts.Count < 4 && cuts.All(c => Math.Abs(x - c) >= 3))
+                cuts.Add(x);
+        }
+        var edges = new List<int> { 0 };
+        edges.AddRange(cuts.Order().Select(c => c + 1));
+        edges.Add(column.Length);
+        for (var i = 0; i + 1 < edges.Count; i++)
+        {
+            int lo = box.X0 + edges[i],
+                hi = box.X0 + edges[i + 1] - 1;
+            var part = runs.Where(r => r.X1 >= lo && r.X0 <= hi)
+                .Select(r => new Run(r.Y, Math.Max(r.X0, lo), Math.Min(r.X1, hi)))
+                .ToList();
+            if (part.Count > 0)
+                yield return part;
+        }
+    }
+
+    private string ReadLine(
+        bool[][] mask,
+        ImageFrame frame,
+        int xOffset,
+        int yOffset,
+        int[] allowed,
+        double? maxGap,
+        int? capHeight
+    )
+    {
+        var comps = Components(mask).Where(c => c.Sum(r => r.X1 - r.X0 + 1) >= 2).ToList();
+        if (comps.Count == 0 || allowed.Length == 0)
+            return string.Empty;
+
+        var (cap, baseline) = LineMetrics(comps.Select(Bounds).ToList(), capHeight);
+        comps = comps
+            .Where(c =>
+                Bounds(c) is var b
+                && b.Y1 + 1 > baseline - 1.2 * cap
+                && b.Y0 < baseline + 0.35 * cap
+            )
+            .ToList();
+        if (comps.Count == 0)
+            return string.Empty;
+
+        var kept = FilterOutlined(comps, frame, xOffset, yOffset, cap);
+        if (kept.Count < comps.Count)
+        {
+            comps = kept;
+            (cap, baseline) = LineMetrics(comps.Select(Bounds).ToList(), capHeight);
+        }
+
+        var atoms = comps
+            .SelectMany(c => CutWide(c, cap))
+            .OrderBy(a => Bounds(a).X0 + Bounds(a).X1)
+            .ThenBy(a => Bounds(a).Y0)
+            .ThenBy(a => Bounds(a).X0)
+            .ToList();
+
+        var candidates = new List<(int I, int J, Box Box, int Ink)>();
+        for (var i = 0; i < atoms.Count; i++)
+        {
+            var box = Bounds(atoms[i]);
+            var ink = 0;
+            for (var j = i; j < Math.Min(atoms.Count, i + MaxGroup); j++)
+            {
+                var b = Bounds(atoms[j]);
+                box = new Box(
+                    Math.Min(box.X0, b.X0),
+                    Math.Min(box.Y0, b.Y0),
+                    Math.Max(box.X1, b.X1),
+                    Math.Max(box.Y1, b.Y1)
+                );
+                ink += atoms[j].Sum(r => r.X1 - r.X0 + 1);
+                if (j > i && box.X1 - box.X0 + 1 > maxWidth * cap)
+                    break;
+                candidates.Add((i, j + 1, box, ink));
+            }
+        }
+
+        var allowedSet = allowed.ToHashSet();
+        var disallowed = Enumerable
+            .Range(0, symbols.Length + 1)
+            .Where(n => !allowedSet.Contains(n))
+            .ToArray();
+
+        var best = Enumerable.Repeat(double.NegativeInfinity, atoms.Count + 1).ToArray();
+        best[0] = 0;
+        var back = new (int I, int Symbol, Box Box)[atoms.Count + 1];
+        foreach (var (i, j, box, ink) in candidates.OrderBy(c => c.J).ThenBy(c => c.I))
+        {
+            var logp = LogProbabilities(atoms, i, j, box, cap, baseline);
+            var s = allowed.MaxBy(n => logp[n]);
+            // Count only allowed classes as "is a glyph" so disallowed symbols can be discarded.
+            var glyph = LogSumExp(logp, allowed);
+            var value = best[i] + ink * (glyph + ClassWeight * (logp[s] - glyph));
+            if (value > best[j])
+                (best[j], back[j]) = (value, (i, s, box));
+            if (j == i + 1)
+            {
+                var skipP = LogSumExp(logp, disallowed);
+                value = best[i] + ink * (skipP - SkipPenalty);
+                if (value > best[j])
+                    (best[j], back[j]) = (value, (i, -1, box));
+            }
+        }
+
+        var chosen = new List<(int Symbol, Box Box)>();
+        for (var j = atoms.Count; j > 0; j = back[j].I)
+        {
+            if (back[j].Symbol >= 0)
+                chosen.Add((back[j].Symbol, back[j].Box));
+        }
+        chosen.Reverse();
+
+        if (maxGap is { } limit)
+        {
+            for (var n = 1; n < chosen.Count; n++)
+            {
+                if (chosen[n].Box.X0 - chosen[n - 1].Box.X1 - 1 > limit * cap)
+                {
+                    chosen.RemoveRange(n, chosen.Count - n);
+                    break;
+                }
+            }
+        }
+
+        var text = new StringBuilder();
+        for (var n = 0; n < chosen.Count; n++)
+        {
+            if (n > 0 && chosen[n].Box.X0 - chosen[n - 1].Box.X1 - 1 > space * cap)
+                text.Append(' ');
+            text.Append(symbols[chosen[n].Symbol]);
+        }
+        return text.ToString();
+    }
+
+    private double[] LogProbabilities(
+        List<List<Run>> atoms,
+        int i,
+        int j,
+        Box b,
+        int cap,
+        int baseline
+    )
+    {
+        int w = b.X1 - b.X0 + 1,
+            h = b.Y1 - b.Y0 + 1;
+        var crop = new bool[w * h];
+        for (var a = i; a < j; a++)
+            foreach (var r in atoms[a])
+                crop.AsSpan((r.Y - b.Y0) * w + r.X0 - b.X0, r.X1 - r.X0 + 1).Fill(true);
+
+        var box = new double[Cells];
+        var scale = Math.Min((double)BW / w, (double)BH / h);
+        int sw = Math.Max(1, (int)Math.Round(w * scale)),
+            sh = Math.Max(1, (int)Math.Round(h * scale));
+        for (var y = 0; y < sh; y++)
+        for (var x = 0; x < sw; x++)
+            if (crop[Math.Min(h - 1, (int)(y / scale)) * w + Math.Min(w - 1, (int)(x / scale))])
+                box[((BH - sh) / 2 + y) * BW + (BW - sw) / 2 + x] = 1;
+
+        double[] gx = Gradient(box, true),
+            gy = Gradient(box, false);
+        double[][] channels =
+        [
+            Gradient(gx, true),
+            Gradient(gy, false),
+            Gradient(gx, false),
+            [.. gx.Zip(gy, (p, q) => p - q)],
+        ];
+
+        var features = new double[ids.Length + NGeom];
+        for (var n = 0; n < ids.Length; n++)
+        {
+            var id = ids[n];
+            var sum = 0.0;
+            if (id < Waves)
+            {
+                var channel = channels[id % 4];
+                var wave = Basis[id / 4];
+                for (var p = 0; p < Cells; p++)
+                    sum += box[p] * channel[p] * wave[p];
+            }
+            else
+            {
+                int row = (id - Waves) / 6,
+                    col = (id - Waves) % 6;
+                for (var y = 0; y < 4; y++)
+                for (var x = 0; x < 4; x++)
+                    sum += box[(row * 4 + y) * BW + col * 4 + x];
+                sum /= 16;
+            }
+            features[n] = sum;
+        }
+        double gh = (double)h / cap,
+            drop = (double)(b.Y1 + 1 - baseline) / cap,
+            gw = (double)w / cap;
+        double[] geometry = [gh, drop, gw, gh * gh, drop * drop, gw * gw];
+        geometry.CopyTo(features, ids.Length);
+
+        var z = new double[weights.Length];
+        for (var c = 0; c < z.Length; c++)
+        {
+            z[c] = bias[c];
+            for (var f = 0; f < features.Length; f++)
+                z[c] += weights[c][f] * features[f];
+        }
+        var top = z.Max();
+        var total = Math.Log(z.Sum(v => Math.Exp(v - top)));
+        for (var c = 0; c < z.Length; c++)
+            z[c] -= top + total;
+        return z;
+    }
+
+    private static double[] Gradient(double[] source, bool horizontal)
+    {
+        var target = new double[Cells];
+        int step = horizontal ? 1 : BW,
+            length = horizontal ? BW : BH;
+        for (var i = 0; i < Cells; i++)
+        {
+            var at = horizontal ? i % BW : i / BW;
+            var low = at > 0 ? i - step : i;
+            var high = at < length - 1 ? i + step : i;
+            target[i] = (source[high] - source[low]) / (at > 0 && at < length - 1 ? 2 : 1);
+        }
+        return target;
+    }
+
+    private static double[][] BuildBasis()
+    {
+        var waves = new List<double[]>();
+        for (var order = 0; order <= 6; order++)
+        for (var u = 0; u <= 3; u++)
+        {
+            var v = order - u;
+            if (v is < 0 or > 3)
+                continue;
+            for (var part = 0; part < (order == 0 ? 1 : 2); part++)
+            {
+                var wave = new double[Cells];
+                for (var i = 0; i < Cells; i++)
+                {
+                    var phase =
+                        2 * Math.PI * ((double)(u * (i / BW)) / BH + (double)(v * (i % BW)) / BW);
+                    wave[i] = part == 0 ? Math.Cos(phase) : Math.Sin(phase);
+                }
+                waves.Add(wave);
+            }
+        }
+        return [.. waves];
     }
 }

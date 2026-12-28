@@ -458,7 +458,7 @@ internal sealed partial class HomeVillageWorkflow(BattleOptionsHandler battleOpt
         var damageText = needsDamageRead
             ? Reader.ReadDamageText(frame, cancellationToken)
             : string.Empty;
-        var damage = needsDamageRead ? OcrNumericText.ParseDamage(damageText) : 0;
+        var damage = needsDamageRead ? Reader.ParseDamage(damageText) : 0;
         if (ctx.Config.StopAtkPctHigherEnable && damage > ctx.Config.StopAtkPctHigherAmt)
         {
             return RequestEarlyEnd(

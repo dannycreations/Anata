@@ -345,12 +345,11 @@ internal sealed partial class BuilderBaseWorkflow
         CancellationToken cancellationToken
     )
     {
-        var rawText = Reader.ReadRegion(
+        var rawText = Reader.ReadQuantity(
             frame,
             ScreenCatalog.BBQuantityRegion(bannerX, bannerY),
-            Reader.BbQuantityTable,
-            cancellationToken: cancellationToken
+            cancellationToken
         );
-        return (OcrNumericText.ParseQuantity(rawText), rawText);
+        return (Reader.ParseQuantity(rawText), rawText);
     }
 }

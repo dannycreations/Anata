@@ -504,7 +504,7 @@ internal sealed partial class HomeVillageWorkflow
                 : null;
         if (!string.IsNullOrEmpty(rawDamageText))
         {
-            wait.CachedDamage = OcrNumericText.ParseDamage(rawDamageText);
+            wait.CachedDamage = Reader.ParseDamage(rawDamageText);
         }
         var damage = wait.CachedDamage;
 
