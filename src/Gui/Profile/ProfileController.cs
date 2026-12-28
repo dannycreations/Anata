@@ -297,14 +297,7 @@ internal sealed class ProfileSession(string name, string directory) : IDisposabl
         }
         catch (Exception ex)
         {
-            try
-            {
-                logger.Error("Profile run crashed unexpectedly", ex);
-            }
-            catch (ObjectDisposedException)
-            {
-                // Logger already disposed.
-            }
+            logger.Error("Profile run crashed unexpectedly", ex);
         }
         finally
         {

@@ -27,6 +27,10 @@ internal sealed class Reader
     private readonly double space,
         maxWidth;
     private readonly string[] symbols;
+    private readonly int[] allAllowed;
+    private readonly int[] blankOnly;
+    private readonly int[] digitAllowed;
+    private readonly int[] digitDisallowed;
     private readonly byte[] ids;
     private readonly double[][] weights;
     private readonly double[] bias;
@@ -66,8 +70,24 @@ internal sealed class Reader
         maxWidth = r.ReadSingle();
 
         symbols = new string[k];
+        allAllowed = new int[k];
+        var digits = new List<int>(k);
+        var nonDigits = new List<int>(k + 1);
         for (var i = 0; i < k; i++)
-            symbols[i] = Encoding.UTF8.GetString(ReadExact(r, r.ReadByte()));
+        {
+            var symbol = Encoding.UTF8.GetString(ReadExact(r, r.ReadByte()));
+            symbols[i] = symbol;
+            allAllowed[i] = i;
+            if (symbol.Length == 1 && symbol[0] is >= '0' and <= '9')
+                digits.Add(i);
+            else
+                nonDigits.Add(i);
+        }
+        // Blank/skip class is always disallowed as a glyph so it contributes to skip probability.
+        nonDigits.Add(k);
+        blankOnly = [k];
+        digitAllowed = [.. digits];
+        digitDisallowed = [.. nonDigits];
 
         ids = ReadExact(r, nwave);
         if (ids.Any(id => id >= Pool))
@@ -113,11 +133,7 @@ internal sealed class Reader
     public string Read(
         ImageFrame frame,
         Rectangle region,
-        Func<string, bool>? allow = null,
-        (byte R, byte G, byte B)[]? textColors = null,
-        double? maxGap = null,
-        int? capHeight = null,
-        int? tolerance = null,
+        bool digitsOnly = false,
         CancellationToken cancellationToken = default
     )
     {
@@ -126,29 +142,13 @@ internal sealed class Reader
         if (clip.IsEmpty)
             return string.Empty;
 
-        var activeTolerance = tolerance ?? this.tolerance;
-        if (activeTolerance < 0)
+        var (allowed, disallowed) = digitsOnly
+            ? (digitAllowed, digitDisallowed)
+            : (allAllowed, blankOnly);
+        if (allowed.Length == 0)
             return string.Empty;
 
-        var allowedList = new List<int>(symbols.Length);
-        var disallowedList = new List<int>(symbols.Length + 1);
-        for (var i = 0; i < symbols.Length; i++)
-        {
-            if (allow?.Invoke(symbols[i]) ?? true)
-                allowedList.Add(i);
-            else
-                disallowedList.Add(i);
-        }
-        if (allowedList.Count == 0)
-            return string.Empty;
-
-        // Blank/skip class is always disallowed as a glyph so it contributes to skip probability.
-        disallowedList.Add(symbols.Length);
-        var allowed = allowedList.ToArray();
-        var disallowed = disallowedList.ToArray();
-
-        var activeColors = textColors is { Length: > 0 } ? textColors : colors;
-        var tolSq = activeTolerance * activeTolerance;
+        var tolSq = tolerance * tolerance;
         ReadOnlySpan<byte> rgba = frame.Rgba;
         var mask = new bool[clip.Height][];
         for (var y = 0; y < clip.Height; y++)
@@ -157,7 +157,7 @@ internal sealed class Reader
             for (var x = 0; x < clip.Width; x++)
             {
                 var p = ((clip.Y + y) * frame.Width + clip.X + x) * 4;
-                foreach (var (cr, cg, cb) in activeColors)
+                foreach (var (cr, cg, cb) in colors)
                 {
                     int dr = rgba[p] - cr,
                         dg = rgba[p + 1] - cg,
@@ -183,9 +183,7 @@ internal sealed class Reader
                 clip.X,
                 clip.Y + top,
                 allowed,
-                disallowed,
-                maxGap,
-                capHeight
+                disallowed
             );
             if (text.Length > 0)
                 lines.Add(text);
@@ -210,7 +208,7 @@ internal sealed class Reader
         CancellationToken cancellationToken = default
     ) =>
         TryParseDigits(
-            Default.Read(frame, region, allow: IsDigit, cancellationToken: cancellationToken)
+            Default.Read(frame, region, digitsOnly: true, cancellationToken: cancellationToken)
         ) ?? 0;
 
     public static string ReadDamageText(
@@ -220,7 +218,7 @@ internal sealed class Reader
         Default.Read(
             frame,
             ScreenCatalog.BattleDamage,
-            allow: IsDigit,
+            digitsOnly: true,
             cancellationToken: cancellationToken
         );
 
@@ -228,7 +226,7 @@ internal sealed class Reader
         ImageFrame frame,
         Rectangle region,
         CancellationToken cancellationToken = default
-    ) => Default.Read(frame, region, allow: IsDigit, cancellationToken: cancellationToken);
+    ) => Default.Read(frame, region, digitsOnly: true, cancellationToken: cancellationToken);
 
     public static (int Free, int Total, bool Valid) ReadBuilders(
         ImageFrame frame,
@@ -333,9 +331,6 @@ internal sealed class Reader
 
         return hasDigits ? value : null;
     }
-
-    private static bool IsDigit(string symbol) =>
-        symbol.Length == 1 && symbol[0] is >= '0' and <= '9';
 
     private static double LogSumExp(double[] values, int[] indices)
     {
@@ -474,7 +469,7 @@ internal sealed class Reader
         return order;
     }
 
-    private static (int Cap, int Baseline) LineMetrics(List<Component> comps, int? capHeight)
+    private static (int Cap, int Baseline) LineMetrics(List<Component> comps)
     {
         var maxH = comps.Max(c => c.Box.Y1 - c.Box.Y0 + 1);
         var big = comps
@@ -482,10 +477,7 @@ internal sealed class Reader
             .Where(h => h >= 0.5 * maxH)
             .Order()
             .ToList();
-        var cap = Math.Max(
-            capHeight is > 0 ? capHeight.Value : big[(int)(0.75 * (big.Count - 1))],
-            4
-        );
+        var cap = Math.Max(big[(int)(0.75 * (big.Count - 1))], 4);
         var bottoms = comps
             .Where(c => c.Box.Y1 - c.Box.Y0 + 1 >= 0.6 * cap)
             .Select(c => c.Box.Y1 + 1)
@@ -553,8 +545,7 @@ internal sealed class Reader
         ImageFrame frame,
         int xOffset,
         int yOffset,
-        int radius,
-        int darkMax = OutlineDark
+        int radius
     )
     {
         var b = component.Box;
@@ -577,7 +568,7 @@ internal sealed class Reader
         var ext = ExteriorBackground(comp, ph, pw);
         var ew = pw + 2;
         ReadOnlySpan<byte> rgba = frame.Rgba;
-        var lumLimit = darkMax * 1000;
+        var lumLimit = OutlineDark * 1000;
         var dark = new bool[ph * pw];
         for (var y = 0; y < ph; y++)
         for (var x = 0; x < pw; x++)
@@ -794,9 +785,7 @@ internal sealed class Reader
         int xOffset,
         int yOffset,
         int[] allowed,
-        int[] disallowed,
-        double? maxGap,
-        int? capHeight
+        int[] disallowed
     )
     {
         var comps = Components(mask, top, bottom);
@@ -804,7 +793,7 @@ internal sealed class Reader
         if (comps.Count == 0)
             return string.Empty;
 
-        var (cap, baseline) = LineMetrics(comps, capHeight);
+        var (cap, baseline) = LineMetrics(comps);
         comps.RemoveAll(c =>
             c.Box.Y1 + 1 <= baseline - 1.2 * cap || c.Box.Y0 >= baseline + 0.35 * cap
         );
@@ -815,7 +804,7 @@ internal sealed class Reader
         if (kept.Count < comps.Count)
         {
             comps = kept;
-            (cap, baseline) = LineMetrics(comps, capHeight);
+            (cap, baseline) = LineMetrics(comps);
         }
 
         var atoms = comps
@@ -893,18 +882,6 @@ internal sealed class Reader
                 chosen.Add((back[j].Symbol, back[j].Box));
         }
         chosen.Reverse();
-
-        if (maxGap is { } limit)
-        {
-            for (var n = 1; n < chosen.Count; n++)
-            {
-                if (chosen[n].Box.X0 - chosen[n - 1].Box.X1 - 1 > limit * cap)
-                {
-                    chosen.RemoveRange(n, chosen.Count - n);
-                    break;
-                }
-            }
-        }
 
         var text = new StringBuilder();
         for (var n = 0; n < chosen.Count; n++)

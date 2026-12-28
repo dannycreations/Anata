@@ -172,7 +172,6 @@ internal sealed class BlueStacksConfig(Logger logger, AppConfig config)
     )
     {
         var changed = false;
-        List<string>? updatedKeys = null;
         Span<bool> found = stackalloc bool[entries.Length];
         var foundCount = 0;
         for (var i = 0; i < lines.Length; i++)
@@ -193,8 +192,6 @@ internal sealed class BlueStacksConfig(Logger logger, AppConfig config)
             {
                 changed = true;
                 lines[i] = rendered;
-                updatedKeys ??= [];
-                updatedKeys.Add(entries[entryIndex].Key);
             }
             if (!found[entryIndex])
             {
@@ -213,8 +210,6 @@ internal sealed class BlueStacksConfig(Logger logger, AppConfig config)
                 {
                     changed = true;
                     extendedLines.Add($"{entries[j].Key}={entries[j].QuotedValue}");
-                    updatedKeys ??= [];
-                    updatedKeys.Add(entries[j].Key);
                 }
             }
             linesToWrite = extendedLines;

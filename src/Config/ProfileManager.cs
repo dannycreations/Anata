@@ -86,7 +86,7 @@ internal static class ProfileManager
         }
 
         return Directory
-            .GetDirectories(root)
+            .EnumerateDirectories(root)
             .Select(Path.GetFileName)
             .Where(name =>
                 !string.IsNullOrEmpty(name) && File.Exists(Path.Combine(root, name, ConfigFileName))

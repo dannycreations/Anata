@@ -171,12 +171,6 @@ internal sealed class Vision : IDisposable
         return await _capture(cancellationToken).ConfigureAwait(false);
     }
 
-    public bool Match(
-        VisionSpec spec,
-        ImageFrame frame,
-        CancellationToken cancellationToken = default
-    ) => TryMatch(spec, frame, cancellationToken, out _);
-
     public bool TryMatch(
         VisionSpec spec,
         ImageFrame frame,
@@ -221,7 +215,7 @@ internal sealed class Vision : IDisposable
     {
         var click = EnsureClickable(spec);
         ArgumentNullException.ThrowIfNull(frame);
-        if (!Match(spec, frame, cancellationToken))
+        if (!TryMatch(spec, frame, cancellationToken, out _))
         {
             return false;
         }
@@ -243,7 +237,7 @@ internal sealed class Vision : IDisposable
         while (true)
         {
             var frame = await CaptureAsync(cancellationToken).ConfigureAwait(false);
-            if (Match(spec, frame, cancellationToken))
+            if (TryMatch(spec, frame, cancellationToken, out _))
             {
                 await TapClickSpecAsync(click, cancellationToken).ConfigureAwait(false);
                 return true;
@@ -670,7 +664,7 @@ internal sealed class Vision : IDisposable
         return variants.Length > 0;
     }
 
-    internal static (string BaseName, double? MinScore) ParseTemplateName(string name)
+    private static (string BaseName, double? MinScore) ParseTemplateName(string name)
     {
         var lastSep = name.LastIndexOf('_');
         if (lastSep <= 0)
