@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using System.Drawing;
 using Anata.Catalog;
 using Anata.Core;
@@ -270,6 +271,79 @@ public sealed class ScreenReaderTests
         Assert.Null(report.BonusGold);
         Assert.Null(report.BonusElixir);
         Assert.Null(report.BonusDarkElixir);
+    }
+
+    [Fact]
+    public async Task ReadEndBattleReport_WaitsForBonusBeforeReadingAmounts()
+    {
+        var firstFrame = BuildEndBattleFrame();
+        ClearBonusAmounts(firstFrame);
+        var secondFrame = BuildEndBattleFrame();
+        var captures = 0;
+        var settleDelay = TimeSpan.FromMilliseconds(100);
+        var stopwatch = Stopwatch.StartNew();
+
+        var report = await EndBattleReport.ReadAsync(
+            _ =>
+            {
+                captures++;
+                return Task.FromResult(secondFrame);
+            },
+            CancellationToken.None,
+            initialFrame: firstFrame,
+            bonusSettleDelay: settleDelay
+        );
+
+        Assert.NotNull(report);
+        Assert.Equal(94, report.BonusPercent);
+        Assert.Equal(282000, report.BonusGold);
+        Assert.Equal(282000, report.BonusElixir);
+        Assert.Equal(1, captures);
+        Assert.True(stopwatch.Elapsed >= settleDelay);
+    }
+
+    [Fact]
+    public async Task ReadEndBattleReport_DoesNotSettle_WhenBonusIsNotActive()
+    {
+        var frame = BuildEndBattleFrame(withStar: false);
+        var captures = 0;
+        var stopwatch = Stopwatch.StartNew();
+
+        var report = await EndBattleReport.ReadAsync(
+            _ =>
+            {
+                captures++;
+                return Task.FromResult(frame);
+            },
+            CancellationToken.None,
+            bonusSettleDelay: TimeSpan.FromSeconds(2)
+        );
+
+        Assert.NotNull(report);
+        Assert.Equal(0, report.BonusPercent);
+        Assert.Equal(1, captures);
+        Assert.True(stopwatch.Elapsed < TimeSpan.FromSeconds(1));
+    }
+
+    private static void ClearBonusAmounts(ImageFrame frame)
+    {
+        ClearRegion(frame, ScreenCatalog.EndBattleBonusGold);
+        ClearRegion(frame, ScreenCatalog.EndBattleBonusElixir);
+    }
+
+    private static void ClearRegion(ImageFrame frame, Rectangle region)
+    {
+        for (var y = region.Y; y < region.Y + region.Height; y++)
+        {
+            for (var x = region.X; x < region.X + region.Width; x++)
+            {
+                var index = (y * frame.Width + x) * 4;
+                frame.Rgba[index] = 0;
+                frame.Rgba[index + 1] = 0;
+                frame.Rgba[index + 2] = 0;
+                frame.Rgba[index + 3] = 0;
+            }
+        }
     }
 
     private static ImageFrame BuildEndBattleFrame(bool withStar = true)

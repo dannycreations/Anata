@@ -88,7 +88,6 @@ internal sealed partial class AdbDevice
                         x.ToString(CultureInfo.InvariantCulture),
                         y.ToString(CultureInfo.InvariantCulture)
                     ),
-                    throwOnNonZeroExit: true,
                     cancellationToken
                 )
                 .ConfigureAwait(false);
@@ -124,7 +123,6 @@ internal sealed partial class AdbDevice
                         y2.ToString(CultureInfo.InvariantCulture),
                         "350"
                     ),
-                    throwOnNonZeroExit: true,
                     cancellationToken
                 )
                 .ConfigureAwait(false);
@@ -339,7 +337,6 @@ internal sealed partial class AdbDevice
         );
         await RunAsync(
                 DeviceArguments("push", localMinitouchBinaryPath, MinitouchTempRemotePath),
-                throwOnNonZeroExit: true,
                 cancellationToken
             )
             .ConfigureAwait(false);
@@ -350,7 +347,6 @@ internal sealed partial class AdbDevice
                         + $"|| test -x {AppConstants.MinitouchRemotePath}) "
                         + $"&& chmod 755 {AppConstants.MinitouchRemotePath}"
                 ),
-                throwOnNonZeroExit: true,
                 cancellationToken
             )
             .ConfigureAwait(false);

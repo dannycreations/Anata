@@ -125,15 +125,33 @@ internal static class EndBattleReport
         Func<CancellationToken, Task<ImageFrame>> capture,
         CancellationToken cancellationToken,
         TimeSpan? timeout = null,
-        ImageFrame? initialFrame = null
+        ImageFrame? initialFrame = null,
+        TimeSpan? bonusSettleDelay = null
     )
     {
         var limit = timeout ?? TimeSpan.FromMilliseconds(AppConstants.TimeoutMs);
+        var settleDelay = bonusSettleDelay ?? TimeSpan.FromMilliseconds(AppConstants.Delay4Ms);
         var timer = Stopwatch.StartNew();
         var frame = initialFrame;
+        var bonusSettlePending = false;
         while (true)
         {
             frame ??= await capture(cancellationToken).ConfigureAwait(false);
+            if (
+                !bonusSettlePending
+                && TryReadCore(frame, out _, out _, out var stars)
+                && stars >= 1
+                && Reader.ReadBonusPercent(frame, ScreenCatalog.EndBattleBonusPercent) > 0
+            )
+            {
+                bonusSettlePending = true;
+                await Vision
+                    .DelayAsync((int)settleDelay.TotalMilliseconds, cancellationToken)
+                    .ConfigureAwait(false);
+                frame = await capture(cancellationToken).ConfigureAwait(false);
+                continue;
+            }
+
             if (TryRead(frame, out var report))
             {
                 return report;

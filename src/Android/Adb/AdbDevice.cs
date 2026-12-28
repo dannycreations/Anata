@@ -110,15 +110,11 @@ internal sealed partial class AdbDevice : IDisposable
         CancellationToken cancellationToken = default
     )
     {
-        var result = await RunAsync(
-                DeviceArguments("get-state"),
-                throwOnNonZeroExit: false,
-                cancellationToken,
-                timeoutMs
-            )
+        var result = await RunRawAsync(DeviceArguments("get-state"), cancellationToken, timeoutMs)
             .ConfigureAwait(false);
 
-        return result.Trim().Equals("device", StringComparison.OrdinalIgnoreCase);
+        return result.ExitCode == 0
+            && result.Stdout.Trim().Equals("device", StringComparison.OrdinalIgnoreCase);
     }
 
     public Task<string> ShellAsync(string command, CancellationToken cancellationToken = default) =>
@@ -132,15 +128,16 @@ internal sealed partial class AdbDevice : IDisposable
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(command);
 
-        var result = await RunAsync(
-                DeviceArguments("shell", command),
-                throwOnNonZeroExit: false,
-                cancellationToken,
-                timeoutMs
-            )
+        var arguments = DeviceArguments("shell", command);
+        var result = await RunRawAsync(arguments, cancellationToken, timeoutMs)
             .ConfigureAwait(false);
+        if (result.ExitCode != 0)
+        {
+            ThrowIfOffline(arguments, result.ExitCode, result.Stderr);
+            return string.Empty;
+        }
 
-        return result.TrimEnd('\r', '\n');
+        return result.Stdout.TrimEnd('\r', '\n');
     }
 
     public Task StopGameAsync(CancellationToken cancellationToken = default)
@@ -675,10 +672,19 @@ internal sealed partial class AdbDevice : IDisposable
         output.Contains("Error:", StringComparison.OrdinalIgnoreCase)
         && output.Contains(AppConstants.GamePackage, StringComparison.OrdinalIgnoreCase);
 
+    internal static bool IsOfflineError(string error, string serial) =>
+        error.Contains("device offline", StringComparison.OrdinalIgnoreCase)
+        || error.Contains($"device '{serial}' not found", StringComparison.OrdinalIgnoreCase)
+        || error.Contains("device not found", StringComparison.OrdinalIgnoreCase)
+        || error.Contains("no devices/emulators found", StringComparison.OrdinalIgnoreCase)
+        || error.Contains("no emulators found", StringComparison.OrdinalIgnoreCase)
+        || error.Contains("no devices found", StringComparison.OrdinalIgnoreCase)
+        || error.Contains("error: closed", StringComparison.OrdinalIgnoreCase);
+
     private void ThrowIfOffline(string[] arguments, int exitCode, string stderr)
     {
         var error = stderr.Trim();
-        if (error.Contains("device offline", StringComparison.OrdinalIgnoreCase))
+        if (IsOfflineError(error, _serial))
         {
             throw new DeviceOfflineException(FormatCommandFailure(arguments, exitCode, error));
         }
@@ -687,29 +693,16 @@ internal sealed partial class AdbDevice : IDisposable
     private string FormatCommandFailure(string[] arguments, int exitCode, string error) =>
         $"adb command '{string.Join(' ', arguments)}' serial={_serial} failed exit={exitCode}. stderr='{error}'";
 
-    private async Task<string> RunAsync(
-        string[] arguments,
-        bool throwOnNonZeroExit,
-        CancellationToken cancellationToken,
-        int timeoutMs = AppConstants.TimeoutMs
-    )
+    private async Task RunAsync(string[] arguments, CancellationToken cancellationToken)
     {
-        var result = await RunRawAsync(arguments, cancellationToken, timeoutMs)
-            .ConfigureAwait(false);
+        var result = await RunRawAsync(arguments, cancellationToken).ConfigureAwait(false);
         if (result.ExitCode != 0)
         {
-            if (!throwOnNonZeroExit)
-            {
-                return string.Empty;
-            }
-
             ThrowIfOffline(arguments, result.ExitCode, result.Stderr);
             throw new InvalidOperationException(
                 FormatCommandFailure(arguments, result.ExitCode, result.Stderr.Trim())
             );
         }
-
-        return result.Stdout;
     }
 
     private async Task<(string Stdout, string Stderr, int ExitCode)> RunRawAsync(
