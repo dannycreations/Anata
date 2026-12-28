@@ -498,6 +498,15 @@ internal sealed partial class HomeVillageWorkflow
         bool HasTwoStars() =>
             battleStar2Cache ??= Vision.MatchPixels(waitFrame, ScreenCatalog.BattleStar2);
 
+        var starStopReason =
+            ctx.Config.StopAtkTwoStars && HasTwoStars() ? "2 stars reached"
+            : ctx.Config.StopAtkOneStar && HasOneStar() ? "1 star reached"
+            : null;
+        if (starStopReason is not null)
+        {
+            return RequestEarlyEnd(ctx, battle, $"Stopping deployment ({starStopReason})");
+        }
+
         var rawDamageText =
             wait.NeedsDamage && expensiveDue
                 ? Reader.ReadDamageText(waitFrame, cancellationToken)
@@ -508,10 +517,53 @@ internal sealed partial class HomeVillageWorkflow
         }
         var damage = wait.CachedDamage;
 
-        var siegeDestroyed = false;
+        if (ctx.Config.StopAtkPctHigherEnable && damage > ctx.Config.StopAtkPctHigherAmt)
+        {
+            return RequestEarlyEnd(
+                ctx,
+                battle,
+                $"Stopping deployment (damage>{ctx.Config.StopAtkPctHigherAmt}%)"
+            );
+        }
+
+        var townHallDestroyed = false;
+        if (wait.Conditions.BreakOnTownHall || wait.Conditions.BreakOnTownHallAndSiege)
+        {
+            var battleStar1 = HasOneStar();
+            var battleStar2 = HasTwoStars();
+
+            if ((battleStar1 && damage < 50) || battleStar2)
+            {
+                townHallDestroyed = true;
+            }
+
+            if (townHallDestroyed)
+            {
+                ctx.Logger.Debug(
+                    $"townHallDestroyed=true elapsedMs={elapsedMs} damage={damage}% damageOcr='{rawDamageText}' won1={battleStar1} won2={battleStar2}"
+                );
+                if (wait.Conditions.BreakOnTownHall)
+                {
+                    battle.ActiveWait = null;
+                    battle.StepIndex++;
+                    return 0;
+                }
+            }
+        }
+
+        if (wait.Conditions.BreakOnFiftyPercent && damage > 49)
+        {
+            ctx.Logger.Debug($"Breaking WAIT: damage={damage}% damageOcr='{rawDamageText}' (>49%)");
+            battle.ActiveWait = null;
+            battle.StepIndex++;
+            return 0;
+        }
+
         if (
-            (wait.Conditions.BreakOnSiege || wait.Conditions.BreakOnTownHallAndSiege)
-            && battle.AttackBar.DroppedSiegeSlot is { } siegeSlot
+            (
+                wait.Conditions.BreakOnSiege
+                || (wait.Conditions.BreakOnTownHallAndSiege && townHallDestroyed)
+            ) && battle.AttackBar.DroppedSiegeSlot is { } siegeSlot
         )
         {
             var siegeFrame = waitFrame;
@@ -541,70 +593,19 @@ internal sealed partial class HomeVillageWorkflow
                 }
             }
 
-            if (siegeFrameReady && battle.AttackBar.DroppedSiegeSlot is { } currentSiege)
-            {
-                siegeDestroyed = ScreenCatalog.SiegeIsDestroyed(siegeFrame, currentSiege.Center);
-                if (siegeDestroyed)
-                {
-                    ctx.Logger.Debug(
-                        $"siege=({currentSiege.Center.X},{currentSiege.Center.Y}) page={currentSiege.Page} destroyed=true elapsedMs={elapsedMs}"
-                    );
-                    if (wait.Conditions.BreakOnSiege)
-                    {
-                        battle.ActiveWait = null;
-                        battle.StepIndex++;
-                        return 0;
-                    }
-                }
-            }
-        }
-
-        var townHallDestroyed = false;
-        if (wait.Conditions.BreakOnTownHall || wait.Conditions.BreakOnTownHallAndSiege)
-        {
-            var battleStar1 = HasOneStar();
-            var battleStar2 = HasTwoStars();
-
-            if ((battleStar1 && damage < 50) || battleStar2)
-            {
-                townHallDestroyed = true;
-            }
-
-            if (townHallDestroyed)
+            if (
+                siegeFrameReady
+                && battle.AttackBar.DroppedSiegeSlot is { } currentSiege
+                && ScreenCatalog.SiegeIsDestroyed(siegeFrame, currentSiege.Center)
+            )
             {
                 ctx.Logger.Debug(
-                    $"townHallDestroyed=true elapsedMs={elapsedMs} damage={damage}% damageOcr='{rawDamageText}' won1={battleStar1} won2={battleStar2}"
+                    $"siege=({currentSiege.Center.X},{currentSiege.Center.Y}) page={currentSiege.Page} destroyed=true elapsedMs={elapsedMs}"
                 );
+                battle.ActiveWait = null;
+                battle.StepIndex++;
+                return 0;
             }
-        }
-
-        if (
-            (wait.Conditions.BreakOnTownHall && townHallDestroyed)
-            || (wait.Conditions.BreakOnTownHallAndSiege && siegeDestroyed && townHallDestroyed)
-        )
-        {
-            battle.ActiveWait = null;
-            battle.StepIndex++;
-            return 0;
-        }
-
-        if (wait.Conditions.BreakOnFiftyPercent && damage > 49)
-        {
-            ctx.Logger.Debug($"Breaking WAIT: damage={damage}% damageOcr='{rawDamageText}' (>49%)");
-            battle.ActiveWait = null;
-            battle.StepIndex++;
-            return 0;
-        }
-
-        var stopReason =
-            ctx.Config.StopAtkTwoStars && HasTwoStars() ? "2 stars reached"
-            : ctx.Config.StopAtkOneStar && HasOneStar() ? "1 star reached"
-            : ctx.Config.StopAtkPctHigherEnable && damage > ctx.Config.StopAtkPctHigherAmt
-                ? $"damage>{ctx.Config.StopAtkPctHigherAmt}%"
-            : null;
-        if (stopReason is not null)
-        {
-            return RequestEarlyEnd(ctx, battle, $"Stopping deployment ({stopReason})");
         }
 
         if (ctx.Config.StopAtkNoResources && expensiveDue)
@@ -2113,6 +2114,11 @@ internal sealed partial class HomeVillageWorkflow
         Random random
     )
     {
+        if (totalQuantity <= 0 || action.Indexes.Count == 0 || action.Vectors.Count == 0)
+        {
+            return [];
+        }
+
         List<DropTarget> targets = [];
         foreach (var index in action.Indexes)
         {
@@ -2129,6 +2135,15 @@ internal sealed partial class HomeVillageWorkflow
                 }
 
                 targets.Add(new DropTarget(vector, index, points[index - 1], 0, null));
+                if (targets.Count == totalQuantity)
+                {
+                    break;
+                }
+            }
+
+            if (targets.Count == totalQuantity)
+            {
+                break;
             }
         }
 
@@ -2139,34 +2154,20 @@ internal sealed partial class HomeVillageWorkflow
 
         var quantityPerTarget = totalQuantity / targets.Count;
         var extra = totalQuantity % targets.Count;
-        var count = 0;
         for (var index = 0; index < targets.Count; index++)
         {
             var target = targets[index];
             var targetQuantity = quantityPerTarget + (index < extra ? 1 : 0);
-            if (targetQuantity <= 0)
-            {
-                continue;
-            }
+            int? changeDelay =
+                index + 1 < targets.Count && targets[index + 1].Index != target.Index
+                    ? PickDelayOrFallback(action.IndexChangeDelay, random)
+                    : null;
 
-            int? changeDelay = null;
-            var hasNextIndex =
-                index + 1 < targets.Count && targets[index + 1].Index != target.Index;
-            if (hasNextIndex)
-            {
-                changeDelay = PickDelayOrFallback(action.IndexChangeDelay, random);
-            }
-
-            targets[count++] = target with
+            targets[index] = target with
             {
                 Quantity = targetQuantity,
                 ChangePointDelayMs = changeDelay,
             };
-        }
-
-        if (count < targets.Count)
-        {
-            targets.RemoveRange(count, targets.Count - count);
         }
 
         return targets;

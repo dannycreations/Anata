@@ -87,7 +87,7 @@ internal sealed partial class BuilderBaseWorkflow
         }
     }
 
-    private static async Task<bool> CheckTroopAbilitiesAsync(
+    private static async Task CheckTroopAbilitiesAsync(
         WorkflowContext ctx,
         StageState stageState,
         ImageFrame frame,
@@ -98,7 +98,7 @@ internal sealed partial class BuilderBaseWorkflow
         {
             if (ctx.IsAborted(stageState.Phase, cancellationToken))
             {
-                return true;
+                return;
             }
 
             if (!ability.Pending || ScreenCatalog.BBAbilitySlotIsDead(frame, ability.SlotX))
@@ -164,7 +164,5 @@ internal sealed partial class BuilderBaseWorkflow
                 .ConfigureAwait(false);
             ability.Pending = false;
         }
-
-        return false;
     }
 }

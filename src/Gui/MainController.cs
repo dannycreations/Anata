@@ -203,31 +203,13 @@ internal sealed class MainController : IDisposable
         return startedSelected;
     }
 
-    public bool TryStop(string name)
-    {
-        if (!_profiles.IsRunning(name))
-        {
-            return false;
-        }
+    public bool TryStop(string name) => _profiles.Stop(name);
 
-        _profiles.Stop(name);
-        return true;
-    }
-
-    public bool TryStopAll()
-    {
-        if (!_profiles.Sessions.Any(session => session.IsRunning))
-        {
-            return false;
-        }
-
-        _profiles.StopAll();
-        return true;
-    }
+    public bool TryStopAll() => _profiles.StopAll();
 
     public bool TogglePauseResume(string name)
     {
-        if (_closeRequested || !_profiles.TryGetSession(name, out var session) || session is null)
+        if (_closeRequested || !_profiles.TryGetSession(name, out var session))
         {
             return false;
         }

@@ -545,6 +545,43 @@ public sealed class WorkflowHomeVillageTests
     }
 
     [Fact]
+    public void ResolveRemainingDropTargets_StopsAtTotalQuantityAndOmitsTrailingChangeDelay()
+    {
+        var action = CsvDropAction.Create("A-B", "1-2", "10", "Valk", "0", "25", "0");
+        var dropVectors = new Dictionary<string, IReadOnlyList<Point>>
+        {
+            ["A"] = [new Point(10, 10), new Point(20, 20)],
+            ["B"] = [new Point(11, 11), new Point(21, 21)],
+        };
+
+        Assert.Empty(
+            HomeVillageWorkflow.ResolveRemainingDropTargets(action, 0, dropVectors, new Random(1))
+        );
+        Assert.Empty(
+            HomeVillageWorkflow.ResolveRemainingDropTargets(action, -1, dropVectors, new Random(1))
+        );
+
+        var twoTargets = HomeVillageWorkflow
+            .ResolveRemainingDropTargets(action, 2, dropVectors, new Random(1))
+            .ToArray();
+        Assert.Equal(2, twoTargets.Length);
+        Assert.Equal(["A", "B"], twoTargets.Select(target => target.Label));
+        Assert.Equal([1, 1], twoTargets.Select(target => target.Quantity));
+        Assert.Equal<int?>([null, null], twoTargets.Select(target => target.ChangePointDelayMs));
+
+        var threeTargets = HomeVillageWorkflow
+            .ResolveRemainingDropTargets(action, 3, dropVectors, new Random(1))
+            .ToArray();
+        Assert.Equal(3, threeTargets.Length);
+        Assert.Equal(["A", "B", "A"], threeTargets.Select(target => target.Label));
+        Assert.Equal([1, 1, 1], threeTargets.Select(target => target.Quantity));
+        Assert.Equal<int?>(
+            [null, 25, null],
+            threeTargets.Select(target => target.ChangePointDelayMs)
+        );
+    }
+
+    [Fact]
     public void ResolveRemainingDropTargets_DelayChangeZeroIsZeroAndEmptyUsesFallback()
     {
         var dropVectors = new Dictionary<string, IReadOnlyList<Point>>

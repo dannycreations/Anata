@@ -1,3 +1,4 @@
+using System.Diagnostics.CodeAnalysis;
 using Anata.Config;
 using Anata.Core;
 using Anata.Workflow;
@@ -440,7 +441,7 @@ internal sealed class ProfileController : IDisposable
         return session;
     }
 
-    public bool TryGetSession(string name, out ProfileSession? session)
+    public bool TryGetSession(string name, [NotNullWhen(true)] out ProfileSession? session)
     {
         if (_sessions.TryGetValue(name, out var found))
         {
@@ -516,23 +517,30 @@ internal sealed class ProfileController : IDisposable
         );
     }
 
-    public void Stop(string name)
+    public bool Stop(string name)
     {
-        if (_sessions.TryGetValue(name, out var session))
+        if (_sessions.TryGetValue(name, out var session) && session.IsRunning)
         {
             session.Stop();
+            return true;
         }
+
+        return false;
     }
 
-    public void StopAll()
+    public bool StopAll()
     {
+        var stoppedAny = false;
         foreach (var session in _sessions.Values)
         {
             if (session.IsRunning)
             {
                 session.Stop();
+                stoppedAny = true;
             }
         }
+
+        return stoppedAny;
     }
 
     public void PauseAll()
