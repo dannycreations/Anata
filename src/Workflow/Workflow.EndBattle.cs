@@ -158,29 +158,35 @@ internal static class EndBattleReport
         }
 
         var darkElixir = ReadOptionalLoot(frame);
-        var bonusPercent = Reader.ReadBonusPercent(frame, ScreenCatalog.EndBattleBonusPercent);
+        var bonusPercent = 0L;
         long? bonusGold = null;
         long? bonusElixir = null;
         long? bonusDarkElixir = null;
 
-        if (bonusPercent > 0)
+        if (stars >= 1)
         {
-            var readBonusGold = Reader.ReadLoot(frame, ScreenCatalog.EndBattleBonusGold);
-            var readBonusElixir = Reader.ReadLoot(frame, ScreenCatalog.EndBattleBonusElixir);
-            if (readBonusGold.Valid && readBonusElixir.Valid)
-            {
-                bonusGold = readBonusGold.Value;
-                bonusElixir = readBonusElixir.Value;
+            // Bonus loot is only presented on reports with at least one star.
+            bonusPercent = Reader.ReadBonusPercent(frame, ScreenCatalog.EndBattleBonusPercent);
 
-                if (Vision.MatchPixels(frame, ScreenCatalog.EndBattleBonusHasDarkElixir))
+            if (bonusPercent > 0)
+            {
+                var readBonusGold = Reader.ReadLoot(frame, ScreenCatalog.EndBattleBonusGold);
+                var readBonusElixir = Reader.ReadLoot(frame, ScreenCatalog.EndBattleBonusElixir);
+                if (readBonusGold.Valid && readBonusElixir.Valid)
                 {
-                    var readBonusDark = Reader.ReadLoot(
-                        frame,
-                        ScreenCatalog.EndBattleBonusDarkElixir
-                    );
-                    if (readBonusDark.Valid)
+                    bonusGold = readBonusGold.Value;
+                    bonusElixir = readBonusElixir.Value;
+
+                    if (Vision.MatchPixels(frame, ScreenCatalog.EndBattleBonusHasDarkElixir))
                     {
-                        bonusDarkElixir = readBonusDark.Value;
+                        var readBonusDark = Reader.ReadLoot(
+                            frame,
+                            ScreenCatalog.EndBattleBonusDarkElixir
+                        );
+                        if (readBonusDark.Valid)
+                        {
+                            bonusDarkElixir = readBonusDark.Value;
+                        }
                     }
                 }
             }

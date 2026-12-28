@@ -251,6 +251,7 @@ public sealed class ScreenReaderTests
         var frame = BuildEndBattleFrame();
 
         Assert.True(EndBattleReport.TryRead(frame, out var report));
+        Assert.Equal(1, report.Stars);
         Assert.Equal(1331194, report.Gold);
         Assert.Equal(1700920, report.Elixir);
         Assert.Equal(94, report.BonusPercent);
@@ -258,7 +259,20 @@ public sealed class ScreenReaderTests
         Assert.Equal(282000, report.BonusElixir);
     }
 
-    private static ImageFrame BuildEndBattleFrame()
+    [Fact]
+    public void ReadEndBattleReport_SkipsBonusOnZeroStarReport()
+    {
+        var frame = BuildEndBattleFrame(withStar: false);
+
+        Assert.True(EndBattleReport.TryRead(frame, out var report));
+        Assert.Equal(0, report.Stars);
+        Assert.Equal(0, report.BonusPercent);
+        Assert.Null(report.BonusGold);
+        Assert.Null(report.BonusElixir);
+        Assert.Null(report.BonusDarkElixir);
+    }
+
+    private static ImageFrame BuildEndBattleFrame(bool withStar = true)
     {
         const int width = 860;
         const int height = 720;
@@ -276,8 +290,27 @@ public sealed class ScreenReaderTests
         Embed(ScreenCatalog.EndBattleBonusPercent, "bonus-percent");
         Embed(ScreenCatalog.EndBattleBonusGold, "bonus-gold");
         Embed(ScreenCatalog.EndBattleBonusElixir, "bonus-elixir");
+        if (withStar)
+        {
+            EmbedStar(pixels, width, 1);
+        }
 
         return new ImageFrame(pixels, width, height);
+    }
+
+    private static void EmbedStar(byte[] pixels, int width, int star)
+    {
+        var (x, y, rgb) = star switch
+        {
+            1 => (325, 180, 0xD9E0EA),
+            2 => (398, 180, 0xD3DCE9),
+            _ => (534, 180, 0xD9E0EA),
+        };
+        var offset = ((y * width) + x) * 4;
+        pixels[offset] = (byte)((rgb >> 16) & 0xFF);
+        pixels[offset + 1] = (byte)((rgb >> 8) & 0xFF);
+        pixels[offset + 2] = (byte)(rgb & 0xFF);
+        pixels[offset + 3] = 0xFF;
     }
 
     private static void EmbedRegion(
