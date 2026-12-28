@@ -227,7 +227,7 @@ internal sealed class BlueStacksResolution(
 
             if (expectControlResize)
             {
-                await WaitForClientResizeAsync(width, height, cancellationToken)
+                await WaitForClientResizeAsync(timer, width, height, cancellationToken)
                     .ConfigureAwait(false);
             }
 
@@ -353,12 +353,13 @@ internal sealed class BlueStacksResolution(
     }
 
     private async Task WaitForClientResizeAsync(
+        Stopwatch timer,
         int previousWidth,
         int previousHeight,
         CancellationToken cancellationToken
     )
     {
-        for (var elapsed = 0; elapsed < AppConstants.TimeoutMs; elapsed += AppConstants.DelayMs)
+        do
         {
             await Vision.DelayAsync(AppConstants.DelayMs, cancellationToken).ConfigureAwait(false);
 
@@ -373,6 +374,6 @@ internal sealed class BlueStacksResolution(
             {
                 break;
             }
-        }
+        } while (timer.ElapsedMilliseconds < AppConstants.TimeoutMs);
     }
 }

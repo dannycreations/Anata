@@ -21,6 +21,7 @@ internal sealed class MainForm : Form
     private readonly ConfigView _configView;
     private readonly DebugView _debugView;
     private readonly MainView _view;
+    private bool _suppressDirtyRefresh;
 
     internal static async Task<int> RunGui(CancellationToken cancellationToken)
     {
@@ -158,7 +159,13 @@ internal sealed class MainForm : Form
 
     private string? SelectedName => _profileView.SelectedName;
 
-    private void OnConfigDirtyChanged(object? sender, EventArgs e) => UpdateActionButtons();
+    private void OnConfigDirtyChanged(object? sender, EventArgs e)
+    {
+        if (!_suppressDirtyRefresh)
+        {
+            UpdateActionButtons();
+        }
+    }
 
     private void RefreshProfileList(string? preferredName)
     {
@@ -184,7 +191,17 @@ internal sealed class MainForm : Form
 
     private void LoadSelectedProfile()
     {
-        var loaded = _controller.LoadProfile(SelectedName);
+        LoadedProfile loaded;
+        _suppressDirtyRefresh = true;
+        try
+        {
+            loaded = _controller.LoadProfile(SelectedName);
+        }
+        finally
+        {
+            _suppressDirtyRefresh = false;
+        }
+
         _logView.ShowFor(loaded.Session);
         if (loaded.Warnings.Count > 0)
         {
@@ -492,7 +509,17 @@ internal sealed class MainForm : Form
 
     private bool SaveConfig(string name)
     {
-        var result = _controller.SaveConfig(name);
+        SaveConfigResult result;
+        _suppressDirtyRefresh = true;
+        try
+        {
+            result = _controller.SaveConfig(name);
+        }
+        finally
+        {
+            _suppressDirtyRefresh = false;
+        }
+
         if (!result.Saved)
         {
             if (result.ErrorMessage is not null)
@@ -531,7 +558,17 @@ internal sealed class MainForm : Form
             return;
         }
 
-        var result = _controller.ReloadConfig(name);
+        ReloadConfigResult result;
+        _suppressDirtyRefresh = true;
+        try
+        {
+            result = _controller.ReloadConfig(name);
+        }
+        finally
+        {
+            _suppressDirtyRefresh = false;
+        }
+
         if (result.Config is null)
         {
             _view.ShowMessage(

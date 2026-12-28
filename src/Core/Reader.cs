@@ -35,6 +35,8 @@ internal sealed class Reader
 
     private readonly record struct Box(int X0, int Y0, int X1, int Y1);
 
+    private readonly record struct Component(List<Run> Runs, Box Box, int Ink);
+
     public Reader(Stream stream)
     {
         ArgumentNullException.ThrowIfNull(stream);
@@ -124,16 +126,34 @@ internal sealed class Reader
         if (clip.IsEmpty)
             return string.Empty;
 
-        var activeColors = textColors is { Length: > 0 } ? textColors : colors;
         var activeTolerance = tolerance ?? this.tolerance;
+        if (activeTolerance < 0)
+            return string.Empty;
+
+        var allowedList = new List<int>(symbols.Length);
+        var disallowedList = new List<int>(symbols.Length + 1);
+        for (var i = 0; i < symbols.Length; i++)
+        {
+            if (allow?.Invoke(symbols[i]) ?? true)
+                allowedList.Add(i);
+            else
+                disallowedList.Add(i);
+        }
+        if (allowedList.Count == 0)
+            return string.Empty;
+
+        // Blank/skip class is always disallowed as a glyph so it contributes to skip probability.
+        disallowedList.Add(symbols.Length);
+        var allowed = allowedList.ToArray();
+        var disallowed = disallowedList.ToArray();
+
+        var activeColors = textColors is { Length: > 0 } ? textColors : colors;
         var tolSq = activeTolerance * activeTolerance;
         ReadOnlySpan<byte> rgba = frame.Rgba;
         var mask = new bool[clip.Height][];
         for (var y = 0; y < clip.Height; y++)
         {
-            mask[y] = new bool[clip.Width];
-            if (activeTolerance < 0)
-                continue;
+            var row = mask[y] = new bool[clip.Width];
             for (var x = 0; x < clip.Width; x++)
             {
                 var p = ((clip.Y + y) * frame.Width + clip.X + x) * 4;
@@ -144,27 +164,26 @@ internal sealed class Reader
                         db = rgba[p + 2] - cb;
                     if (dr * dr + dg * dg + db * db <= tolSq)
                     {
-                        mask[y][x] = true;
+                        row[x] = true;
                         break;
                     }
                 }
             }
         }
 
-        var allowed = Enumerable
-            .Range(0, symbols.Length)
-            .Where(i => allow?.Invoke(symbols[i]) ?? true)
-            .ToArray();
         var lines = new List<string>();
         foreach (var (top, bottom) in SplitLines(mask))
         {
             cancellationToken.ThrowIfCancellationRequested();
             var text = ReadLine(
-                mask[top..bottom],
+                mask,
+                top,
+                bottom,
                 frame,
                 clip.X,
                 clip.Y + top,
                 allowed,
+                disallowed,
                 maxGap,
                 capHeight
             );
@@ -345,13 +364,13 @@ internal sealed class Reader
         var bands = new List<(int A, int B)>();
         for (var y = 0; y < mask.Length; )
         {
-            if (!mask[y].Contains(true))
+            if (!mask[y].AsSpan().Contains(true))
             {
                 y++;
                 continue;
             }
             var start = y;
-            while (y < mask.Length && mask[y].Contains(true))
+            while (y < mask.Length && mask[y].AsSpan().Contains(true))
                 y++;
             bands.Add((start, y));
         }
@@ -363,7 +382,7 @@ internal sealed class Reader
                 var (a, b) = bands[i];
                 int best = -1,
                     bestGap = int.MaxValue;
-                foreach (var j in new[] { i - 1, i + 1 })
+                for (var j = i - 1; j <= i + 1; j += 2)
                 {
                     if (j < 0 || j >= bands.Count)
                         continue;
@@ -384,32 +403,36 @@ internal sealed class Reader
         if (bands.Count == 0)
             return bands;
         var tallest = bands.Max(v => v.B - v.A);
-        return bands.Where(v => v.B - v.A >= 0.4 * tallest).ToList();
+        bands.RemoveAll(v => v.B - v.A < 0.4 * tallest);
+        return bands;
     }
 
-    private static List<List<Run>> Components(bool[][] mask)
+    private static List<Component> Components(bool[][] mask, int top, int bottom)
     {
         var parent = new List<int>();
         var runs = new List<Run>();
         var previous = new List<int>();
+        var current = new List<int>();
         int Find(int i)
         {
             while (parent[i] != i)
                 i = parent[i] = parent[parent[i]];
             return i;
         }
-        for (var y = 0; y < mask.Length; y++)
+        for (var y = top; y < bottom; y++)
         {
-            var current = new List<int>();
-            for (var x = 0; x < mask[y].Length; x++)
+            var row = mask[y];
+            var localY = y - top;
+            current.Clear();
+            for (var x = 0; x < row.Length; x++)
             {
-                if (!mask[y][x])
+                if (!row[x])
                     continue;
                 var x0 = x;
-                while (x + 1 < mask[y].Length && mask[y][x + 1])
+                while (x + 1 < row.Length && row[x + 1])
                     x++;
                 var me = runs.Count;
-                runs.Add(new Run(y, x0, x));
+                runs.Add(new Run(localY, x0, x));
                 parent.Add(me);
                 foreach (var other in previous)
                 {
@@ -418,38 +441,58 @@ internal sealed class Reader
                 }
                 current.Add(me);
             }
-            previous = current;
+            (previous, current) = (current, previous);
         }
-        var groups = new Dictionary<int, List<Run>>();
-        var order = new List<List<Run>>();
+        var groupIndex = new Dictionary<int, int>();
+        var order = new List<Component>();
         for (var i = 0; i < runs.Count; i++)
         {
             var root = Find(i);
-            if (!groups.TryGetValue(root, out var list))
-                order.Add(groups[root] = list = []);
-            list.Add(runs[i]);
+            var run = runs[i];
+            var runInk = run.X1 - run.X0 + 1;
+            if (!groupIndex.TryGetValue(root, out var index))
+            {
+                groupIndex[root] = order.Count;
+                order.Add(new Component([run], new Box(run.X0, run.Y, run.X1, run.Y), runInk));
+            }
+            else
+            {
+                var comp = order[index];
+                comp.Runs.Add(run);
+                order[index] = new Component(
+                    comp.Runs,
+                    new Box(
+                        Math.Min(comp.Box.X0, run.X0),
+                        Math.Min(comp.Box.Y0, run.Y),
+                        Math.Max(comp.Box.X1, run.X1),
+                        Math.Max(comp.Box.Y1, run.Y)
+                    ),
+                    comp.Ink + runInk
+                );
+            }
         }
         return order;
     }
 
-    private static Box Bounds(IEnumerable<Run> runs) =>
-        new(runs.Min(r => r.X0), runs.Min(r => r.Y), runs.Max(r => r.X1), runs.Max(r => r.Y));
-
-    private static (int Cap, int Baseline) LineMetrics(List<Box> boxes, int? capHeight)
+    private static (int Cap, int Baseline) LineMetrics(List<Component> comps, int? capHeight)
     {
-        var maxH = boxes.Max(b => b.Y1 - b.Y0 + 1);
-        var big = boxes.Select(b => b.Y1 - b.Y0 + 1).Where(h => h >= 0.5 * maxH).Order().ToList();
+        var maxH = comps.Max(c => c.Box.Y1 - c.Box.Y0 + 1);
+        var big = comps
+            .Select(c => c.Box.Y1 - c.Box.Y0 + 1)
+            .Where(h => h >= 0.5 * maxH)
+            .Order()
+            .ToList();
         var cap = Math.Max(
             capHeight is > 0 ? capHeight.Value : big[(int)(0.75 * (big.Count - 1))],
             4
         );
-        var bottoms = boxes
-            .Where(b => b.Y1 - b.Y0 + 1 >= 0.6 * cap)
-            .Select(b => b.Y1 + 1)
+        var bottoms = comps
+            .Where(c => c.Box.Y1 - c.Box.Y0 + 1 >= 0.6 * cap)
+            .Select(c => c.Box.Y1 + 1)
             .Order()
             .ToList();
         if (bottoms.Count == 0)
-            bottoms = boxes.Select(b => b.Y1 + 1).Order().ToList();
+            bottoms = comps.Select(c => c.Box.Y1 + 1).Order().ToList();
         return (cap, bottoms[bottoms.Count / 2]);
     }
 
@@ -506,7 +549,7 @@ internal sealed class Reader
     }
 
     private static double OutlineScore(
-        List<Run> runs,
+        Component component,
         ImageFrame frame,
         int xOffset,
         int yOffset,
@@ -514,7 +557,7 @@ internal sealed class Reader
         int darkMax = OutlineDark
     )
     {
-        var b = Bounds(runs);
+        var b = component.Box;
         int gx0 = b.X0 + xOffset,
             gy0 = b.Y0 + yOffset,
             gx1 = b.X1 + xOffset,
@@ -527,7 +570,7 @@ internal sealed class Reader
             ph = py1 - py0 + 1;
 
         var comp = new bool[ph * pw];
-        foreach (var r in runs)
+        foreach (var r in component.Runs)
             comp.AsSpan((r.Y + yOffset - py0) * pw + r.X0 + xOffset - px0, r.X1 - r.X0 + 1)
                 .Fill(true);
 
@@ -607,8 +650,8 @@ internal sealed class Reader
         return sorted[lo] + (pos - lo) * (sorted[hi] - sorted[lo]);
     }
 
-    private static List<List<Run>> FilterOutlined(
-        List<List<Run>> comps,
+    private static List<Component> FilterOutlined(
+        List<Component> comps,
         ImageFrame frame,
         int xOffset,
         int yOffset,
@@ -623,7 +666,7 @@ internal sealed class Reader
         for (var i = 0; i < comps.Count; i++)
         {
             scores[i] = OutlineScore(comps[i], frame, xOffset, yOffset, radius);
-            var b = Bounds(comps[i]);
+            var b = comps[i].Box;
             if (b.Y1 - b.Y0 + 1 >= 0.6 * cap)
                 tallScores.Add(scores[i]);
         }
@@ -640,81 +683,131 @@ internal sealed class Reader
         }
         else if (tallScores.Count == 2)
         {
-            if (tallScores.Max() < 0.90 || tallScores.Min() >= 0.30)
+            if (
+                Math.Max(tallScores[0], tallScores[1]) < 0.90
+                || Math.Min(tallScores[0], tallScores[1]) >= 0.30
+            )
+            {
                 return comps;
+            }
         }
         else
         {
             return comps;
         }
-        var kept = comps.Where((_, i) => scores[i] >= OutlineKeep).ToList();
+
+        var kept = new List<Component>(comps.Count);
+        for (var i = 0; i < comps.Count; i++)
+        {
+            if (scores[i] >= OutlineKeep)
+                kept.Add(comps[i]);
+        }
         return kept.Count > 0 ? kept : comps;
     }
 
-    private static IEnumerable<List<Run>> CutWide(List<Run> runs, int cap)
+    private static IEnumerable<Component> CutWide(Component comp, int cap)
     {
-        var box = Bounds(runs);
+        var box = comp.Box;
         if (box.X1 - box.X0 + 1 <= 0.75 * cap)
         {
-            yield return runs;
+            yield return comp;
             yield break;
         }
+        var runs = comp.Runs;
         var column = new int[box.X1 - box.X0 + 1];
         foreach (var r in runs)
             for (var x = r.X0; x <= r.X1; x++)
                 column[x - box.X0]++;
         var limit = 0.55 * (box.Y1 - box.Y0 + 1);
-        var cuts = new List<int>();
-        foreach (
-            var x in Enumerable
-                .Range(2, Math.Max(0, column.Length - 4))
-                .Where(x =>
-                    column[x] <= limit && column[x] <= column[x - 1] && column[x] <= column[x + 1]
-                )
-                .OrderBy(x => column[x])
-                .ThenBy(x => x)
-        )
+        var valleys = new List<int>();
+        for (var x = 2; x < column.Length - 2; x++)
         {
-            if (cuts.Count < 4 && cuts.All(c => Math.Abs(x - c) >= 3))
+            if (column[x] <= limit && column[x] <= column[x - 1] && column[x] <= column[x + 1])
+                valleys.Add(x);
+        }
+        valleys.Sort(
+            (a, b) =>
+            {
+                var byCount = column[a].CompareTo(column[b]);
+                return byCount != 0 ? byCount : a.CompareTo(b);
+            }
+        );
+        var cuts = new List<int>();
+        foreach (var x in valleys)
+        {
+            if (cuts.Count >= 4)
+                break;
+            var tooClose = false;
+            foreach (var c in cuts)
+            {
+                if (Math.Abs(x - c) < 3)
+                {
+                    tooClose = true;
+                    break;
+                }
+            }
+            if (!tooClose)
                 cuts.Add(x);
         }
-        var edges = new List<int> { 0 };
-        edges.AddRange(cuts.Order().Select(c => c + 1));
+        cuts.Sort();
+        var edges = new List<int>(cuts.Count + 2) { 0 };
+        foreach (var c in cuts)
+            edges.Add(c + 1);
         edges.Add(column.Length);
         for (var i = 0; i + 1 < edges.Count; i++)
         {
             int lo = box.X0 + edges[i],
                 hi = box.X0 + edges[i + 1] - 1;
-            var part = runs.Where(r => r.X1 >= lo && r.X0 <= hi)
-                .Select(r => new Run(r.Y, Math.Max(r.X0, lo), Math.Min(r.X1, hi)))
-                .ToList();
+            var part = new List<Run>();
+            int minX = int.MaxValue,
+                minY = int.MaxValue,
+                maxX = int.MinValue,
+                maxY = int.MinValue,
+                ink = 0;
+            foreach (var r in runs)
+            {
+                if (r.X1 < lo || r.X0 > hi)
+                    continue;
+                int rx0 = Math.Max(r.X0, lo),
+                    rx1 = Math.Min(r.X1, hi);
+                part.Add(new Run(r.Y, rx0, rx1));
+                if (rx0 < minX)
+                    minX = rx0;
+                if (r.Y < minY)
+                    minY = r.Y;
+                if (rx1 > maxX)
+                    maxX = rx1;
+                if (r.Y > maxY)
+                    maxY = r.Y;
+                ink += rx1 - rx0 + 1;
+            }
             if (part.Count > 0)
-                yield return part;
+                yield return new Component(part, new Box(minX, minY, maxX, maxY), ink);
         }
     }
 
     private string ReadLine(
         bool[][] mask,
+        int top,
+        int bottom,
         ImageFrame frame,
         int xOffset,
         int yOffset,
         int[] allowed,
+        int[] disallowed,
         double? maxGap,
         int? capHeight
     )
     {
-        var comps = Components(mask).Where(c => c.Sum(r => r.X1 - r.X0 + 1) >= 2).ToList();
-        if (comps.Count == 0 || allowed.Length == 0)
+        var comps = Components(mask, top, bottom);
+        comps.RemoveAll(c => c.Ink < 2);
+        if (comps.Count == 0)
             return string.Empty;
 
-        var (cap, baseline) = LineMetrics(comps.Select(Bounds).ToList(), capHeight);
-        comps = comps
-            .Where(c =>
-                Bounds(c) is var b
-                && b.Y1 + 1 > baseline - 1.2 * cap
-                && b.Y0 < baseline + 0.35 * cap
-            )
-            .ToList();
+        var (cap, baseline) = LineMetrics(comps, capHeight);
+        comps.RemoveAll(c =>
+            c.Box.Y1 + 1 <= baseline - 1.2 * cap || c.Box.Y0 >= baseline + 0.35 * cap
+        );
         if (comps.Count == 0)
             return string.Empty;
 
@@ -722,53 +815,66 @@ internal sealed class Reader
         if (kept.Count < comps.Count)
         {
             comps = kept;
-            (cap, baseline) = LineMetrics(comps.Select(Bounds).ToList(), capHeight);
+            (cap, baseline) = LineMetrics(comps, capHeight);
         }
 
         var atoms = comps
             .SelectMany(c => CutWide(c, cap))
-            .OrderBy(a => Bounds(a).X0 + Bounds(a).X1)
-            .ThenBy(a => Bounds(a).Y0)
-            .ThenBy(a => Bounds(a).X0)
+            .OrderBy(a => a.Box.X0 + a.Box.X1)
+            .ThenBy(a => a.Box.Y0)
+            .ThenBy(a => a.Box.X0)
             .ToList();
 
         var candidates = new List<(int I, int J, Box Box, int Ink)>();
         for (var i = 0; i < atoms.Count; i++)
         {
-            var box = Bounds(atoms[i]);
+            var box = atoms[i].Box;
             var ink = 0;
             for (var j = i; j < Math.Min(atoms.Count, i + MaxGroup); j++)
             {
-                var b = Bounds(atoms[j]);
+                var b = atoms[j].Box;
                 box = new Box(
                     Math.Min(box.X0, b.X0),
                     Math.Min(box.Y0, b.Y0),
                     Math.Max(box.X1, b.X1),
                     Math.Max(box.Y1, b.Y1)
                 );
-                ink += atoms[j].Sum(r => r.X1 - r.X0 + 1);
+                ink += atoms[j].Ink;
                 if (j > i && box.X1 - box.X0 + 1 > maxWidth * cap)
                     break;
                 candidates.Add((i, j + 1, box, ink));
             }
         }
+        candidates.Sort(
+            static (a, b) =>
+            {
+                var byJ = a.J.CompareTo(b.J);
+                return byJ != 0 ? byJ : a.I.CompareTo(b.I);
+            }
+        );
 
-        var allowedSet = allowed.ToHashSet();
-        var disallowed = Enumerable
-            .Range(0, symbols.Length + 1)
-            .Where(n => !allowedSet.Contains(n))
-            .ToArray();
-
-        var best = Enumerable.Repeat(double.NegativeInfinity, atoms.Count + 1).ToArray();
+        var best = new double[atoms.Count + 1];
+        Array.Fill(best, double.NegativeInfinity);
         best[0] = 0;
         var back = new (int I, int Symbol, Box Box)[atoms.Count + 1];
-        foreach (var (i, j, box, ink) in candidates.OrderBy(c => c.J).ThenBy(c => c.I))
+        foreach (var (i, j, box, ink) in candidates)
         {
             var logp = LogProbabilities(atoms, i, j, box, cap, baseline);
-            var s = allowed.MaxBy(n => logp[n]);
+            var s = allowed[0];
+            var bestLogp = logp[s];
+            for (var k = 1; k < allowed.Length; k++)
+            {
+                var n = allowed[k];
+                if (logp[n] > bestLogp)
+                {
+                    s = n;
+                    bestLogp = logp[n];
+                }
+            }
+
             // Count only allowed classes as "is a glyph" so disallowed symbols can be discarded.
             var glyph = LogSumExp(logp, allowed);
-            var value = best[i] + ink * (glyph + ClassWeight * (logp[s] - glyph));
+            var value = best[i] + ink * (glyph + ClassWeight * (bestLogp - glyph));
             if (value > best[j])
                 (best[j], back[j]) = (value, (i, s, box));
             if (j == i + 1)
@@ -811,7 +917,7 @@ internal sealed class Reader
     }
 
     private double[] LogProbabilities(
-        List<List<Run>> atoms,
+        List<Component> atoms,
         int i,
         int j,
         Box b,
@@ -823,7 +929,7 @@ internal sealed class Reader
             h = b.Y1 - b.Y0 + 1;
         var crop = new bool[w * h];
         for (var a = i; a < j; a++)
-            foreach (var r in atoms[a])
+            foreach (var r in atoms[a].Runs)
                 crop.AsSpan((r.Y - b.Y0) * w + r.X0 - b.X0, r.X1 - r.X0 + 1).Fill(true);
 
         var box = new double[Cells];
@@ -837,13 +943,10 @@ internal sealed class Reader
 
         double[] gx = Gradient(box, true),
             gy = Gradient(box, false);
-        double[][] channels =
-        [
-            Gradient(gx, true),
-            Gradient(gy, false),
-            Gradient(gx, false),
-            [.. gx.Zip(gy, (p, q) => p - q)],
-        ];
+        var gdiff = new double[Cells];
+        for (var n = 0; n < Cells; n++)
+            gdiff[n] = gx[n] - gy[n];
+        double[][] channels = [Gradient(gx, true), Gradient(gy, false), Gradient(gx, false), gdiff];
 
         var features = new double[ids.Length + NGeom];
         for (var n = 0; n < ids.Length; n++)
@@ -871,8 +974,12 @@ internal sealed class Reader
         double gh = (double)h / cap,
             drop = (double)(b.Y1 + 1 - baseline) / cap,
             gw = (double)w / cap;
-        double[] geometry = [gh, drop, gw, gh * gh, drop * drop, gw * gw];
-        geometry.CopyTo(features, ids.Length);
+        features[ids.Length] = gh;
+        features[ids.Length + 1] = drop;
+        features[ids.Length + 2] = gw;
+        features[ids.Length + 3] = gh * gh;
+        features[ids.Length + 4] = drop * drop;
+        features[ids.Length + 5] = gw * gw;
 
         var z = new double[weights.Length];
         for (var c = 0; c < z.Length; c++)
@@ -881,8 +988,16 @@ internal sealed class Reader
             for (var f = 0; f < features.Length; f++)
                 z[c] += weights[c][f] * features[f];
         }
-        var top = z.Max();
-        var total = Math.Log(z.Sum(v => Math.Exp(v - top)));
+        var top = double.NegativeInfinity;
+        for (var c = 0; c < z.Length; c++)
+        {
+            if (z[c] > top)
+                top = z[c];
+        }
+        var expSum = 0.0;
+        for (var c = 0; c < z.Length; c++)
+            expSum += Math.Exp(z[c] - top);
+        var total = Math.Log(expSum);
         for (var c = 0; c < z.Length; c++)
             z[c] -= top + total;
         return z;

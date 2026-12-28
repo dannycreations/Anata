@@ -803,6 +803,7 @@ internal sealed partial class HomeVillageWorkflow
 
         if (sleepAfter > 0)
         {
+            performedWork = true;
             if (suppressWarden && heroIndex == CsvHeroDeployment.WardenIndex)
             {
                 ctx.Logger.Debug($"Suppressing Warden health check during sleepMs={sleepAfter}");

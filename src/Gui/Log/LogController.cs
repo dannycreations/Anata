@@ -149,7 +149,7 @@ internal sealed class LogController
 
     public void ShowFor(ProfileSession? session)
     {
-        DetachCurrent();
+        Detach();
         if (session is null)
         {
             lock (_gate)
@@ -201,20 +201,6 @@ internal sealed class LogController
         _setLines(filtered);
     }
 
-    public void AppendLine(string line)
-    {
-        bool shouldAppend;
-        lock (_gate)
-        {
-            shouldAppend = AddEntryLocked(line);
-        }
-
-        if (shouldAppend)
-        {
-            _appendLine(line);
-        }
-    }
-
     public void ClearView()
     {
         lock (_gate)
@@ -230,7 +216,7 @@ internal sealed class LogController
     {
         foreach (var warning in warnings)
         {
-            AppendLine(Logger.FormatEntry("WARN", warning));
+            AppendEntry(Logger.FormatEntry("WARN", warning), expectedSession: null);
         }
     }
 
@@ -253,7 +239,42 @@ internal sealed class LogController
         );
     }
 
-    public void Detach() => DetachCurrent();
+    public void Detach()
+    {
+        ProfileSession? session;
+        lock (_gate)
+        {
+            session = _currentSession;
+            _currentSession = null;
+        }
+
+        if (session is null)
+        {
+            return;
+        }
+
+        session.LineReceived -= OnSessionLine;
+        session.CycleReturnedHome -= OnCycleReturnedHome;
+    }
+
+    private void AppendEntry(string line, ProfileSession? expectedSession)
+    {
+        bool shouldAppend;
+        lock (_gate)
+        {
+            if (expectedSession is not null && !ReferenceEquals(_currentSession, expectedSession))
+            {
+                return;
+            }
+
+            shouldAppend = AddEntryLocked(line);
+        }
+
+        if (shouldAppend)
+        {
+            _appendLine(line);
+        }
+    }
 
     private bool AddEntryLocked(string line)
     {
@@ -297,42 +318,7 @@ internal sealed class LogController
         return lines;
     }
 
-    private void DetachCurrent()
-    {
-        ProfileSession? session;
-        lock (_gate)
-        {
-            session = _currentSession;
-            _currentSession = null;
-        }
-
-        if (session is null)
-        {
-            return;
-        }
-
-        session.LineReceived -= OnSessionLine;
-        session.CycleReturnedHome -= OnCycleReturnedHome;
-    }
-
-    private void OnSessionLine(ProfileSession session, string line)
-    {
-        bool shouldAppend;
-        lock (_gate)
-        {
-            if (!ReferenceEquals(_currentSession, session))
-            {
-                return;
-            }
-
-            shouldAppend = AddEntryLocked(line);
-        }
-
-        if (shouldAppend)
-        {
-            _appendLine(line);
-        }
-    }
+    private void OnSessionLine(ProfileSession session, string line) => AppendEntry(line, session);
 
     private void OnCycleReturnedHome(ProfileSession session)
     {

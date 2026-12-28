@@ -244,9 +244,6 @@ internal sealed class BlueStacksConfig(Logger logger, AppConfig config)
         }
 
         logger.Info($"Updated BlueStacks config for '{config.EmulatorInstance}'");
-        logger.Debug(
-            $"path='{path}' target={AppConstants.ScreenWidth}x{AppConstants.ScreenHeight} dpi={AppConstants.DisplayDpi} maxFps={AppConstants.DisplayFps} changedCount={updatedKeys?.Count ?? 0} keys=[{string.Join(", ", updatedKeys ?? [])}]"
-        );
         return true;
     }
 
