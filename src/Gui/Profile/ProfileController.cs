@@ -12,6 +12,247 @@ internal sealed record AttackLogEntry(
     EndBattleResult Report
 );
 
+internal readonly record struct ResourceStats(long? Gold, long? Elixir, long? DarkElixir)
+{
+    public static readonly ResourceStats Empty = new(null, null, null);
+}
+
+internal readonly record struct BaseModeStats(int? Attacked, ResourceStats Gain)
+{
+    public static readonly BaseModeStats Empty = new(null, ResourceStats.Empty);
+}
+
+internal readonly record struct AttackResults(
+    int? ZeroStars,
+    int? OneStar,
+    int? TwoStars,
+    int? ThreeStars,
+    int? WinPercent,
+    double? AvgDamagePercent
+)
+{
+    public static readonly AttackResults Empty = new(null, null, null, null, null, null);
+}
+
+internal sealed record StatsSnapshot(
+    TimeSpan? Elapsed,
+    int? Attacked,
+    int? Skipped,
+    AttackResults Results,
+    ResourceStats StartedWith,
+    ResourceStats TotalGain,
+    ResourceStats BonusGain,
+    ResourceStats AvgGain,
+    ResourceStats TopGain,
+    ResourceStats GainPerHour,
+    BaseModeStats DeadBase,
+    BaseModeStats LiveBase
+)
+{
+    public static readonly StatsSnapshot Empty = new(
+        Elapsed: null,
+        Attacked: null,
+        Skipped: null,
+        Results: AttackResults.Empty,
+        StartedWith: ResourceStats.Empty,
+        TotalGain: ResourceStats.Empty,
+        BonusGain: ResourceStats.Empty,
+        AvgGain: ResourceStats.Empty,
+        TopGain: ResourceStats.Empty,
+        GainPerHour: ResourceStats.Empty,
+        DeadBase: BaseModeStats.Empty,
+        LiveBase: BaseModeStats.Empty
+    );
+}
+
+internal struct SessionStats
+{
+    private struct LootTotals
+    {
+        public long Gold;
+        public long Elixir;
+        public long DarkElixir;
+
+        public void Add(long gold, long elixir, long dark)
+        {
+            Gold += gold;
+            Elixir += elixir;
+            DarkElixir += dark;
+        }
+
+        public void Max(long gold, long elixir, long dark)
+        {
+            if (gold > Gold)
+            {
+                Gold = gold;
+            }
+
+            if (elixir > Elixir)
+            {
+                Elixir = elixir;
+            }
+
+            if (dark > DarkElixir)
+            {
+                DarkElixir = dark;
+            }
+        }
+
+        public readonly ResourceStats ToStats(bool hasDarkElixir) =>
+            new(Gold, Elixir, hasDarkElixir ? DarkElixir : null);
+    }
+
+    private long? _startedGold;
+    private long? _startedElixir;
+    private long? _startedDarkElixir;
+    private bool _hasDarkElixir;
+    private int _attacked;
+    private int _skipped;
+    private int _zeroStars;
+    private int _oneStar;
+    private int _twoStars;
+    private int _threeStars;
+    private long _damageSum;
+    private int _damageCount;
+    private LootTotals _top;
+    private LootTotals _bonus;
+    private LootTotals _total;
+    private int _deadAttacked;
+    private LootTotals _deadGain;
+    private int _liveAttacked;
+    private LootTotals _liveGain;
+
+    public void RecordResources(VillageResources resources)
+    {
+        if (resources.HasDarkElixir)
+        {
+            _hasDarkElixir = true;
+        }
+
+        if (_attacked == 0)
+        {
+            _startedGold ??= resources.Gold;
+            _startedElixir ??= resources.Elixir;
+            _startedDarkElixir ??= resources.DarkElixir;
+        }
+    }
+
+    public void RecordSkippedBase() => _skipped++;
+
+    public void RecordAttack(MatchMode? baseMode, EndBattleResult report)
+    {
+        _attacked++;
+
+        switch (report.Stars)
+        {
+            case <= 0:
+                _zeroStars++;
+                break;
+            case 1:
+                _oneStar++;
+                break;
+            case 2:
+                _twoStars++;
+                break;
+            default:
+                _threeStars++;
+                break;
+        }
+
+        if (report.Damage is { } damage)
+        {
+            _damageSum += damage;
+            _damageCount++;
+        }
+
+        var bonusGold = report.BonusGold ?? 0L;
+        var bonusElixir = report.BonusElixir ?? 0L;
+        var bonusDark = report.BonusDarkElixir ?? 0L;
+        var gainGold = report.Gold + bonusGold;
+        var gainElixir = report.Elixir + bonusElixir;
+        var gainDark = (report.DarkElixir ?? 0L) + bonusDark;
+
+        if (report.DarkElixir.HasValue || report.BonusDarkElixir.HasValue)
+        {
+            _hasDarkElixir = true;
+        }
+
+        _bonus.Add(bonusGold, bonusElixir, bonusDark);
+        _total.Add(gainGold, gainElixir, gainDark);
+        _top.Max(gainGold, gainElixir, gainDark);
+
+        if (baseMode == MatchMode.DeadBase)
+        {
+            _deadAttacked++;
+            _deadGain.Add(gainGold, gainElixir, gainDark);
+        }
+        else if (baseMode == MatchMode.LiveBase)
+        {
+            _liveAttacked++;
+            _liveGain.Add(gainGold, gainElixir, gainDark);
+        }
+    }
+
+    public readonly StatsSnapshot ToSnapshot(TimeSpan elapsed)
+    {
+        var avgGain =
+            _attacked > 0
+                ? new ResourceStats(
+                    Average(_total.Gold, _attacked),
+                    Average(_total.Elixir, _attacked),
+                    _hasDarkElixir ? Average(_total.DarkElixir, _attacked) : null
+                )
+                : ResourceStats.Empty;
+
+        var gainPerHour =
+            elapsed.TotalSeconds >= 1.0
+                ? new ResourceStats(
+                    PerHour(_total.Gold, elapsed),
+                    PerHour(_total.Elixir, elapsed),
+                    _hasDarkElixir ? PerHour(_total.DarkElixir, elapsed) : null
+                )
+                : ResourceStats.Empty;
+
+        var results = new AttackResults(
+            ZeroStars: _zeroStars,
+            OneStar: _oneStar,
+            TwoStars: _twoStars,
+            ThreeStars: _threeStars,
+            WinPercent: _attacked > 0
+                ? (int)
+                    Math.Round(
+                        (_oneStar + _twoStars + _threeStars) * 100.0 / _attacked,
+                        MidpointRounding.AwayFromZero
+                    )
+                : null,
+            AvgDamagePercent: _damageCount > 0
+                ? Math.Round(_damageSum / (double)_damageCount, 1, MidpointRounding.AwayFromZero)
+                : null
+        );
+
+        return new StatsSnapshot(
+            Elapsed: elapsed,
+            Attacked: _attacked,
+            Skipped: _skipped,
+            Results: results,
+            StartedWith: new ResourceStats(_startedGold, _startedElixir, _startedDarkElixir),
+            TotalGain: _total.ToStats(_hasDarkElixir),
+            BonusGain: _bonus.ToStats(_hasDarkElixir),
+            AvgGain: avgGain,
+            TopGain: _top.ToStats(_hasDarkElixir),
+            GainPerHour: gainPerHour,
+            DeadBase: new BaseModeStats(_deadAttacked, _deadGain.ToStats(_hasDarkElixir)),
+            LiveBase: new BaseModeStats(_liveAttacked, _liveGain.ToStats(_hasDarkElixir))
+        );
+    }
+
+    private static long Average(long sum, int count) =>
+        (long)Math.Round(sum / (double)count, MidpointRounding.AwayFromZero);
+
+    private static long PerHour(long value, TimeSpan elapsed) =>
+        (long)Math.Round(value * 3600.0 / elapsed.TotalSeconds, MidpointRounding.AwayFromZero);
+}
+
 internal enum ProfileStatus
 {
     Stopped,
@@ -36,7 +277,9 @@ internal sealed class ProfileSession(string name, string directory) : IDisposabl
     private string _emulatorInstance = "";
     private string _adbSerial = "";
     private DateTime? _startedAt;
+    private DateTime? _stoppedAt;
     private VillageResources? _resources;
+    private SessionStats _stats;
     private int _status = (int)ProfileStatus.Stopped;
     private bool _stopRequested;
 
@@ -142,6 +385,8 @@ internal sealed class ProfileSession(string name, string directory) : IDisposabl
                 _emulatorInstance = emulatorInstance;
                 _adbSerial = adbSerial;
                 _startedAt = DateTime.UtcNow;
+                _stoppedAt = null;
+                _stats = default;
                 _stopRequested = false;
                 _cancellation = cts;
                 _appState = appState;
@@ -252,6 +497,8 @@ internal sealed class ProfileSession(string name, string directory) : IDisposabl
             {
                 _attacks.Dequeue();
             }
+
+            _stats.RecordAttack(baseMode, report);
         }
 
         try
@@ -261,6 +508,14 @@ internal sealed class ProfileSession(string name, string directory) : IDisposabl
         catch (Exception ex) when (ex is InvalidOperationException or ObjectDisposedException)
         {
             // UI teardown must never fault a bot run.
+        }
+    }
+
+    public void RecordSkippedBase()
+    {
+        lock (_gate)
+        {
+            _stats.RecordSkippedBase();
         }
     }
 
@@ -300,6 +555,20 @@ internal sealed class ProfileSession(string name, string directory) : IDisposabl
         }
     }
 
+    public StatsSnapshot SnapshotStats()
+    {
+        lock (_gate)
+        {
+            if (_startedAt is not { } started)
+            {
+                return StatsSnapshot.Empty;
+            }
+
+            var elapsed = (_stoppedAt ?? DateTime.UtcNow) - started;
+            return _stats.ToSnapshot(elapsed < TimeSpan.Zero ? TimeSpan.Zero : elapsed);
+        }
+    }
+
     private static void CancelQuietly(CancellationTokenSource? cts)
     {
         try
@@ -333,6 +602,7 @@ internal sealed class ProfileSession(string name, string directory) : IDisposabl
         lock (_gate)
         {
             _resources = resources;
+            _stats.RecordResources(resources);
         }
 
         try
@@ -369,7 +639,8 @@ internal sealed class ProfileSession(string name, string directory) : IDisposabl
                     serialOverride: adbSerial,
                     onCycleReturnedHome: RaiseCycleReturnedHome,
                     onVillageResourcesUpdated: UpdateResources,
-                    onAttackLogged: AddAttack
+                    onAttackLogged: AddAttack,
+                    onBaseSkipped: RecordSkippedBase
                 )
                 .ConfigureAwait(false);
         }
@@ -389,6 +660,7 @@ internal sealed class ProfileSession(string name, string directory) : IDisposabl
             cts = _cancellation;
             _cancellation = null;
             _appState = null;
+            _stoppedAt = DateTime.UtcNow;
             stopRequested = _stopRequested;
             SetStatus(
                 stopRequested || exitCode == 0 ? ProfileStatus.Stopped : ProfileStatus.Failed

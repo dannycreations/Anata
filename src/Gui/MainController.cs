@@ -300,17 +300,11 @@ internal sealed class MainController : IDisposable
 
     public void MarkForceClose() => _forceClose = true;
 
-    public string GetElapsedText(string? selectedName) =>
-        selectedName is not null
-        && _profiles.TryGetSession(selectedName, out var session)
-        && session is { IsRunning: true, StartedAt: { } started }
-            ? FormatElapsed(DateTime.UtcNow - started)
-            : "-";
-
     public VillageResources? GetVillageResources(string? selectedName) =>
-        selectedName is not null && _profiles.TryGetSession(selectedName, out var session)
-            ? session.Resources
-            : null;
+        GetSession(selectedName)?.Resources;
+
+    public StatsSnapshot GetStats(string? selectedName) =>
+        GetSession(selectedName)?.SnapshotStats() ?? StatsSnapshot.Empty;
 
     public ActionButtonsSnapshot GetActionButtonsSnapshot(
         string? selectedName,
@@ -318,11 +312,7 @@ internal sealed class MainController : IDisposable
     )
     {
         var hasSelection = selectedName is not null;
-        ProfileSession? session = null;
-        if (selectedName is not null)
-        {
-            _profiles.TryGetSession(selectedName, out session);
-        }
+        var session = GetSession(selectedName);
 
         var running = session?.IsRunning == true;
         var status = session?.Status;
@@ -356,12 +346,22 @@ internal sealed class MainController : IDisposable
 
     public void Dispose() => _profiles.Dispose();
 
-    private static string FormatElapsed(TimeSpan elapsed)
+    internal static string FormatElapsed(TimeSpan? elapsed)
     {
-        var totalSeconds = Math.Max(0L, (long)elapsed.TotalSeconds);
+        if (elapsed is not { } value)
+        {
+            return "-";
+        }
+
+        var totalSeconds = Math.Max(0L, (long)value.TotalSeconds);
         var hours = totalSeconds / 3600;
         var minutes = totalSeconds % 3600 / 60;
         var seconds = totalSeconds % 60;
         return hours > 0 ? $"{hours}:{minutes:00}:{seconds:00}" : $"{minutes:00}:{seconds:00}";
     }
+
+    private ProfileSession? GetSession(string? selectedName) =>
+        selectedName is not null && _profiles.TryGetSession(selectedName, out var session)
+            ? session
+            : null;
 }

@@ -110,7 +110,8 @@ internal sealed class WorkflowContext(
     bool runOnce,
     Action? onCycleReturnedHome = null,
     Action<VillageResources>? onVillageResourcesUpdated = null,
-    Action<MatchMode?, EndBattleResult>? onAttackLogged = null
+    Action<MatchMode?, EndBattleResult>? onAttackLogged = null,
+    Action? onBaseSkipped = null
 )
 {
     private string? _zoomScriptContent;
@@ -349,6 +350,8 @@ internal sealed class WorkflowContext(
         ArgumentNullException.ThrowIfNull(report);
         onAttackLogged?.Invoke(MatchedBaseMode, report);
     }
+
+    public void RecordSkippedBase() => onBaseSkipped?.Invoke();
 
     public void CompleteCycle(bool returnedHome)
     {

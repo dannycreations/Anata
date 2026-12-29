@@ -4,6 +4,7 @@ using Anata.Gui.Config;
 using Anata.Gui.Debug;
 using Anata.Gui.Log;
 using Anata.Gui.Profile;
+using Anata.Gui.Stats;
 using Anata.Gui.Theme;
 
 namespace Anata.Gui;
@@ -19,6 +20,7 @@ internal sealed class MainForm : Form
     private readonly ProfileView _profileView;
     private readonly LogView _logView;
     private readonly ConfigView _configView;
+    private readonly StatsView _statsView;
     private readonly DebugView _debugView;
     private readonly MainView _view;
     private bool _suppressDirtyRefresh;
@@ -106,8 +108,9 @@ internal sealed class MainForm : Form
         _profileView = new ProfileView(_controller.Profiles);
         _logView = new LogView(() => _profileView.SelectedName);
         _configView = new ConfigView(_controller.Config);
+        _statsView = new StatsView();
         _debugView = new DebugView(() => _profileView.SelectedName, _controller.GetOrCreateSession);
-        _view = new MainView(_profileView, _logView, _configView, _debugView)
+        _view = new MainView(_profileView, _logView, _configView, _statsView, _debugView)
         {
             Dock = DockStyle.Fill,
         };
@@ -230,7 +233,12 @@ internal sealed class MainForm : Form
         {
             if (string.Equals(session.Name, SelectedName, StringComparison.OrdinalIgnoreCase))
             {
-                _view.UpdateStatus(session.Resources, _controller.GetElapsedText(session.Name));
+                var stats = session.SnapshotStats();
+                _view.UpdateStatus(
+                    session.Resources,
+                    MainController.FormatElapsed(session.IsRunning ? stats.Elapsed : null)
+                );
+                _statsView.UpdateStats(stats);
             }
         });
 
@@ -254,9 +262,12 @@ internal sealed class MainForm : Form
             return;
         }
 
-        if (_controller.IsSelectedSessionRunning(SelectedName))
+        var name = SelectedName;
+        if (_controller.IsSelectedSessionRunning(name))
         {
-            _view.UpdateElapsed(_controller.GetElapsedText(SelectedName));
+            var stats = _controller.GetStats(name);
+            _view.UpdateElapsed(MainController.FormatElapsed(stats.Elapsed));
+            _statsView.UpdateStats(stats);
         }
     }
 
@@ -287,11 +298,18 @@ internal sealed class MainForm : Form
         UpdateStatusPane();
     }
 
-    private void UpdateStatusPane() =>
+    private void UpdateStatusPane()
+    {
+        var name = SelectedName;
+        var stats = _controller.GetStats(name);
         _view.UpdateStatus(
-            _controller.GetVillageResources(SelectedName),
-            _controller.GetElapsedText(SelectedName)
+            _controller.GetVillageResources(name),
+            MainController.FormatElapsed(
+                _controller.IsSelectedSessionRunning(name) ? stats.Elapsed : null
+            )
         );
+        _statsView.UpdateStats(stats);
+    }
 
     private void UpdateActionButtons()
     {

@@ -294,6 +294,7 @@ internal sealed partial class HomeVillageWorkflow
             .Vision.ClickAsync(ScreenCatalog.NextButton, cancellationToken)
             .ConfigureAwait(false);
 
+        ctx.RecordSkippedBase();
         ResetMatchmakingWait();
         return AppConstants.DelayMs;
     }

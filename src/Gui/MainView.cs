@@ -2,6 +2,7 @@ using Anata.Gui.Config;
 using Anata.Gui.Debug;
 using Anata.Gui.Log;
 using Anata.Gui.Profile;
+using Anata.Gui.Stats;
 using Anata.Gui.Theme;
 using Anata.Workflow;
 
@@ -43,12 +44,14 @@ internal sealed class MainView : UserControl
         ProfileView profileView,
         LogView logView,
         ConfigView configView,
+        StatsView statsView,
         DebugView debugView
     )
     {
         ArgumentNullException.ThrowIfNull(profileView);
         ArgumentNullException.ThrowIfNull(logView);
         ArgumentNullException.ThrowIfNull(configView);
+        ArgumentNullException.ThrowIfNull(statsView);
         ArgumentNullException.ThrowIfNull(debugView);
 
         _logView = logView;
@@ -64,9 +67,10 @@ internal sealed class MainView : UserControl
             Font = ClassicTheme.UiFont,
             Margin = new Padding(8, 0, 0, 0),
         };
-        _tips.SetToolTip(_tabs, "Log, Config, and Debug act on the selected profile only.");
+        _tips.SetToolTip(_tabs, "Log, Config, Stats, and Debug act on the selected profile only.");
         _tabs.TabPages.Add(logView);
         _tabs.TabPages.Add(configView);
+        _tabs.TabPages.Add(statsView);
         _tabs.TabPages.Add(debugView);
 
         var statusGroup = ClassicTheme.MakeGroupBox(

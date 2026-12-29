@@ -143,7 +143,8 @@ internal static class WorkflowRunner
         string? serialOverride = null,
         Action? onCycleReturnedHome = null,
         Action<VillageResources>? onVillageResourcesUpdated = null,
-        Action<MatchMode?, EndBattleResult>? onAttackLogged = null
+        Action<MatchMode?, EndBattleResult>? onAttackLogged = null,
+        Action? onBaseSkipped = null
     )
     {
         ArgumentNullException.ThrowIfNull(config);
@@ -217,7 +218,8 @@ internal static class WorkflowRunner
                 onCycleReturnedHome?.Invoke();
             },
             onVillageResourcesUpdated: onVillageResourcesUpdated,
-            onAttackLogged: onAttackLogged
+            onAttackLogged: onAttackLogged,
+            onBaseSkipped: onBaseSkipped
         );
 
         return await RunWithRecoveryAsync(ctx, engine, network, device, launcher, cancellationToken)
