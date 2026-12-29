@@ -114,6 +114,13 @@ internal sealed class WorkflowContext(
     Action? onBaseSkipped = null
 )
 {
+    private readonly record struct FrameDiffResult(
+        double MeanDiff,
+        int EdgeMedianDiff,
+        int EdgeSamples,
+        int Samples
+    );
+
     private string? _zoomScriptContent;
     private bool _warnedZoomUnavailable;
 
@@ -151,6 +158,14 @@ internal sealed class WorkflowContext(
 
     public async Task<ImageFrame?> ZoomOutAsync(CancellationToken cancellationToken = default)
     {
+        const double DiffThreshold = 2.0;
+        const int EdgeStableThreshold = 2;
+        const int MinEdgeSamples = 50;
+        const int StableStreakRequired = 2;
+        const int FirstIdleCheckGesture = 3;
+        const int IdleRecheckInterval = 3;
+        const double AnimationRatioTolerance = 1.35;
+
         for (var simple = 1; simple <= 2; simple++)
         {
             if (State.ShouldStop(cancellationToken))
@@ -158,7 +173,7 @@ internal sealed class WorkflowContext(
                 return null;
             }
 
-            var (performed, _, _, _, _) = await RunZoomGestureAsync(
+            var (performed, _, _) = await RunZoomGestureAsync(
                     verify: false,
                     previousFrame: null,
                     cancellationToken
@@ -182,7 +197,13 @@ internal sealed class WorkflowContext(
         ImageFrame? previousFrame = null;
         var zoomTimer = Stopwatch.StartNew();
         var verificationGestures = 0;
-        while (zoomTimer.ElapsedMilliseconds < AppConstants.Timeout4Ms)
+        var stableEdgeStreak = 0;
+        var idleMatchedStreak = 0;
+        double? lastIdleMean = null;
+        var nextIdleCheckGesture = FirstIdleCheckGesture;
+        var timeoutMs = AppConstants.Timeout2Ms;
+
+        while (zoomTimer.ElapsedMilliseconds < timeoutMs)
         {
             if (State.ShouldStop(cancellationToken))
             {
@@ -191,14 +212,14 @@ internal sealed class WorkflowContext(
 
             // Reuse the prior iteration's post-gesture frame as the next baseline
             // so verification only captures once per gesture after the first round.
-            var (performed, stable, meanDiff, samples, after) = await RunZoomGestureAsync(
+            var (performed, diff, after) = await RunZoomGestureAsync(
                     verify: true,
                     previousFrame,
                     cancellationToken
                 )
                 .ConfigureAwait(false);
             previousFrame = after;
-            lastMeanDiff = meanDiff;
+            lastMeanDiff = diff.MeanDiff;
             verificationGestures++;
             if (!performed)
             {
@@ -208,26 +229,119 @@ internal sealed class WorkflowContext(
                 return null;
             }
 
-            if (stable)
+            if (double.IsNaN(diff.MeanDiff))
+            {
+                stableEdgeStreak = 0;
+                idleMatchedStreak = 0;
+                lastIdleMean = null;
+                continue;
+            }
+
+            if (diff.Samples > 0 && diff.MeanDiff <= DiffThreshold)
             {
                 Logger.Debug(
-                    $"Zoom-out settled gestures={verificationGestures} elapsed={zoomTimer.Elapsed.TotalSeconds:0.0}s meanDiff={meanDiff:0.00} threshold=2.00 samples={samples}"
+                    $"Zoom-out settled gestures={verificationGestures} elapsed={zoomTimer.Elapsed.TotalSeconds:0.0}s meanDiff={diff.MeanDiff:0.00} threshold={DiffThreshold:0.00} samples={diff.Samples}"
                 );
                 return after;
+            }
+
+            if (diff.EdgeSamples >= MinEdgeSamples && diff.EdgeMedianDiff <= EdgeStableThreshold)
+            {
+                stableEdgeStreak++;
+                if (stableEdgeStreak >= StableStreakRequired)
+                {
+                    Logger.Debug(
+                        $"Zoom-out settled (edge-stable) gestures={verificationGestures} elapsed={zoomTimer.Elapsed.TotalSeconds:0.0}s meanDiff={diff.MeanDiff:0.00} edgeMedian={diff.EdgeMedianDiff} edgeSamples={diff.EdgeSamples} streak={stableEdgeStreak}"
+                    );
+                    return after;
+                }
+            }
+            else
+            {
+                stableEdgeStreak = 0;
+            }
+
+            var shouldProbeIdle =
+                verificationGestures >= nextIdleCheckGesture
+                || (
+                    lastIdleMean is { } knownIdle
+                    && diff.MeanDiff <= knownIdle * AnimationRatioTolerance + DiffThreshold
+                );
+            if (
+                shouldProbeIdle
+                && after is not null
+                && zoomTimer.ElapsedMilliseconds < timeoutMs
+                && !State.ShouldStop(cancellationToken)
+            )
+            {
+                await Vision
+                    .DelayAsync(AppConstants.Delay2Ms, cancellationToken)
+                    .ConfigureAwait(false);
+                if (State.ShouldStop(cancellationToken))
+                {
+                    return null;
+                }
+
+                var idleFrame = await Vision.CaptureAsync(cancellationToken).ConfigureAwait(false);
+                var idleDiff = FrameDiff(after, idleFrame);
+                previousFrame = idleFrame;
+
+                if (double.IsNaN(idleDiff.MeanDiff))
+                {
+                    Logger.Warn(
+                        $"Frame size changed during zoom-out idle check before={after.Width}x{after.Height} after={idleFrame.Width}x{idleFrame.Height}"
+                    );
+                    idleMatchedStreak = 0;
+                    lastIdleMean = null;
+                    nextIdleCheckGesture = verificationGestures + IdleRecheckInterval;
+                    continue;
+                }
+
+                if (idleDiff.MeanDiff > DiffThreshold)
+                {
+                    lastIdleMean = idleDiff.MeanDiff;
+                    var meanMatchesIdle =
+                        diff.MeanDiff
+                        <= idleDiff.MeanDiff * AnimationRatioTolerance + DiffThreshold;
+                    var edgeMatchesIdle =
+                        diff.EdgeSamples < MinEdgeSamples
+                        || diff.EdgeMedianDiff
+                            <= idleDiff.EdgeMedianDiff * AnimationRatioTolerance
+                                + EdgeStableThreshold;
+                    if (meanMatchesIdle && edgeMatchesIdle)
+                    {
+                        idleMatchedStreak++;
+                        if (idleMatchedStreak >= StableStreakRequired)
+                        {
+                            Logger.Debug(
+                                $"Zoom-out settled (animation-adjusted) gestures={verificationGestures} elapsed={zoomTimer.Elapsed.TotalSeconds:0.0}s meanDiff={diff.MeanDiff:0.00} idleMean={idleDiff.MeanDiff:0.00} edgeMedian={diff.EdgeMedianDiff} idleEdgeMedian={idleDiff.EdgeMedianDiff} streak={idleMatchedStreak}"
+                            );
+                            return idleFrame;
+                        }
+
+                        nextIdleCheckGesture = verificationGestures + 1;
+                        continue;
+                    }
+                }
+                else
+                {
+                    lastIdleMean = null;
+                }
+
+                idleMatchedStreak = 0;
+                nextIdleCheckGesture = verificationGestures + IdleRecheckInterval;
             }
         }
 
         Logger.Warn(
-            $"Zoom-out did not stabilize within {AppConstants.Timeout4Ms / 1000}s gestures={verificationGestures} lastMeanDiff={lastMeanDiff:0.00} threshold=2.00; continuing"
+            $"Zoom-out did not stabilize within {timeoutMs / 1000}s gestures={verificationGestures} lastMeanDiff={lastMeanDiff:0.00} threshold={DiffThreshold:0.00}; continuing"
         );
         return null;
     }
 
     private async Task<(
         bool Performed,
-        bool Stable,
-        double MeanDiff,
-        int Samples,
+        FrameDiffResult Diff,
         ImageFrame? After
     )> RunZoomGestureAsync(
         bool verify,
@@ -243,14 +357,14 @@ internal sealed class WorkflowContext(
             if (!File.Exists(scriptPath))
             {
                 WarnZoomOnce($"Zoom script missing path='{scriptPath}'; skipping zoom-out");
-                return (false, false, 0, 0, null);
+                return (false, default, null);
             }
 
             var content = File.ReadAllText(scriptPath);
             if (string.IsNullOrWhiteSpace(content))
             {
                 WarnZoomOnce($"Zoom script empty path='{scriptPath}'; skipping zoom-out");
-                return (false, false, 0, 0, null);
+                return (false, default, null);
             }
 
             _zoomScriptContent = content;
@@ -266,7 +380,7 @@ internal sealed class WorkflowContext(
         )
         {
             WarnZoomOnce("Minitouch unavailable; skipping zoom-out");
-            return (false, false, 0, 0, null);
+            return (false, default, null);
         }
 
         _warnedZoomUnavailable = false;
@@ -274,18 +388,18 @@ internal sealed class WorkflowContext(
 
         if (before is null)
         {
-            return (true, false, 0, 0, null);
+            return (true, default, null);
         }
 
         var after = await Vision.CaptureAsync(cancellationToken).ConfigureAwait(false);
-        var (nearlyEqual, meanDiff, samples) = FrameDiff(before, after);
-        if (double.IsNaN(meanDiff))
+        var diff = FrameDiff(before, after);
+        if (double.IsNaN(diff.MeanDiff))
         {
             Logger.Warn(
                 $"Frame size changed during zoom-out before={before.Width}x{before.Height} after={after.Width}x{after.Height}"
             );
         }
-        return (true, nearlyEqual, meanDiff, samples, after);
+        return (true, diff, after);
     }
 
     private void WarnZoomOnce(string message)
@@ -299,37 +413,106 @@ internal sealed class WorkflowContext(
         Logger.Warn(message);
     }
 
-    private static (bool NearlyEqual, double MeanChannelDiff, int Samples) FrameDiff(
-        ImageFrame before,
-        ImageFrame after
-    )
+    private static FrameDiffResult FrameDiff(ImageFrame before, ImageFrame after)
     {
         if (before.Width != after.Width || before.Height != after.Height)
         {
-            return (false, double.NaN, 0);
+            return new FrameDiffResult(double.NaN, 0, 0, 0);
         }
 
-        var byteCount = before.Width * before.Height * 4;
-        var stride = Math.Max(4, byteCount / 4 / 2000 * 4);
+        const int EdgeNeighborOffset = 4;
+        const int EdgeContrastThreshold = 3 * 12;
+
+        var width = before.Width;
+        var height = before.Height;
+        // Sample the interior playfield to exclude HUD elements and outer animated scenery borders.
+        var left = width < 32 ? 0 : width * 12 / 100;
+        var right = width < 32 ? width : width * 88 / 100;
+        var top = height < 32 ? 0 : height * 21 / 100;
+        var bottom = height < 32 ? height : height * 74 / 100;
+        var totalPixels = (long)(right - left) * (bottom - top);
+        if (totalPixels <= 0)
+        {
+            return default;
+        }
+
+        var step = Math.Max(1, (int)Math.Sqrt(totalPixels / 2000.0));
         ReadOnlySpan<byte> beforeRgba = before.Rgba;
         ReadOnlySpan<byte> afterRgba = after.Rgba;
+        Span<int> edgeHistogram = stackalloc int[256];
         long difference = 0;
         var samples = 0;
-        for (var i = 0; i + 2 < byteCount; i += stride)
+        var edgeSamples = 0;
+
+        for (var y = top; y < bottom; y += step)
         {
-            difference += Math.Abs(beforeRgba[i] - afterRgba[i]);
-            difference += Math.Abs(beforeRgba[i + 1] - afterRgba[i + 1]);
-            difference += Math.Abs(beforeRgba[i + 2] - afterRgba[i + 2]);
-            samples++;
+            var rowOffset = y * width * 4;
+            var checkDown = y + EdgeNeighborOffset < height;
+            for (var x = left; x < right; x += step)
+            {
+                var index = rowOffset + x * 4;
+                var pixelDiffSum =
+                    Math.Abs(beforeRgba[index] - afterRgba[index])
+                    + Math.Abs(beforeRgba[index + 1] - afterRgba[index + 1])
+                    + Math.Abs(beforeRgba[index + 2] - afterRgba[index + 2]);
+                difference += pixelDiffSum;
+                samples++;
+
+                var isEdge = false;
+                if (x + EdgeNeighborOffset < width)
+                {
+                    var rightIdx = index + EdgeNeighborOffset * 4;
+                    var contrast =
+                        Math.Abs(beforeRgba[index] - beforeRgba[rightIdx])
+                        + Math.Abs(beforeRgba[index + 1] - beforeRgba[rightIdx + 1])
+                        + Math.Abs(beforeRgba[index + 2] - beforeRgba[rightIdx + 2]);
+                    isEdge = contrast >= EdgeContrastThreshold;
+                }
+                if (!isEdge && checkDown)
+                {
+                    var downIdx = index + EdgeNeighborOffset * width * 4;
+                    var contrast =
+                        Math.Abs(beforeRgba[index] - beforeRgba[downIdx])
+                        + Math.Abs(beforeRgba[index + 1] - beforeRgba[downIdx + 1])
+                        + Math.Abs(beforeRgba[index + 2] - beforeRgba[downIdx + 2]);
+                    isEdge = contrast >= EdgeContrastThreshold;
+                }
+
+                if (isEdge)
+                {
+                    edgeHistogram[pixelDiffSum / 3]++;
+                    edgeSamples++;
+                }
+            }
         }
 
         if (samples == 0)
         {
-            return (false, 0, 0);
+            return default;
         }
 
-        var meanDiff = difference / (double)(samples * 3);
-        return (difference <= (long)samples * 3 * 2, meanDiff, samples);
+        var edgeMedian = 0;
+        if (edgeSamples > 0)
+        {
+            var target = (edgeSamples + 1) / 2;
+            var cumulative = 0;
+            for (var bin = 0; bin < edgeHistogram.Length; bin++)
+            {
+                cumulative += edgeHistogram[bin];
+                if (cumulative >= target)
+                {
+                    edgeMedian = bin;
+                    break;
+                }
+            }
+        }
+
+        return new FrameDiffResult(
+            difference / (double)(samples * 3),
+            edgeMedian,
+            edgeSamples,
+            samples
+        );
     }
 
     public void UpdateVillageResources(VillageResources resources)
