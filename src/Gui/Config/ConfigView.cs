@@ -39,12 +39,12 @@ internal sealed class ConfigView : TabPage
         ),
     };
 
-    private sealed class Row(Action sync, Action<bool> applyEnabled)
+    private sealed class Row(Action sync, Action<bool>? applyEnabled = null)
     {
         public readonly Action Sync = sync;
-        public readonly Action<bool> ApplyEnabled = applyEnabled;
+        public readonly Action<bool>? ApplyEnabled = applyEnabled;
 
-        public Row(Action sync, params Control[] controls)
+        public Row(Action sync, Control[] controls)
             : this(sync, readOnly =>
             {
                 foreach (var control in controls)
@@ -233,7 +233,7 @@ internal sealed class ConfigView : TabPage
 
             foreach (var row in _rows)
             {
-                row.ApplyEnabled(_readOnly);
+                row.ApplyEnabled?.Invoke(_readOnly);
             }
         }
         finally
@@ -247,7 +247,7 @@ internal sealed class ConfigView : TabPage
         _readOnly = readOnly;
         foreach (var row in _rows)
         {
-            row.ApplyEnabled(readOnly);
+            row.ApplyEnabled?.Invoke(readOnly);
         }
 
         _saveButton.Enabled = saveEnabled;
@@ -473,15 +473,12 @@ internal sealed class ConfigView : TabPage
         deadControls.Add(dead);
         liveControls.Add(live);
         _rows.Add(
-            new Row(
-                () =>
-                {
-                    var (d, l) = _controller.GetIntPair(field, fallback: 1);
-                    dead.SelectedIndex = MatchTypeToIndex(d);
-                    live.SelectedIndex = MatchTypeToIndex(l);
-                },
-                _ => { }
-            )
+            new Row(() =>
+            {
+                var (d, l) = _controller.GetIntPair(field, fallback: 1);
+                dead.SelectedIndex = MatchTypeToIndex(d);
+                live.SelectedIndex = MatchTypeToIndex(l);
+            })
         );
     }
 
@@ -531,15 +528,12 @@ internal sealed class ConfigView : TabPage
         deadControls.Add(dead);
         liveControls.Add(live);
         _rows.Add(
-            new Row(
-                () =>
-                {
-                    var (d, l) = _controller.GetIntPair(field);
-                    dead.Value = Math.Max(0, d);
-                    live.Value = Math.Max(0, l);
-                },
-                _ => { }
-            )
+            new Row(() =>
+            {
+                var (d, l) = _controller.GetIntPair(field);
+                dead.Value = Math.Max(0, d);
+                live.Value = Math.Max(0, l);
+            })
         );
     }
 

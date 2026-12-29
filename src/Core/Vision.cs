@@ -53,7 +53,7 @@ public sealed record PixelRectangle(
 
 public sealed record PixelSpec(IReadOnlyList<PixelTarget> Target);
 
-public sealed record TemplateSpec(string Key, Rectangle? Roi = null, double? MinScore = null);
+public sealed record TemplateSpec(string Key, Rectangle? Roi = null);
 
 public sealed record ClickSpec
 {
@@ -219,33 +219,6 @@ internal sealed class Vision : IDisposable
 
         await TapClickSpecAsync(click, cancellationToken).ConfigureAwait(false);
         return true;
-    }
-
-    public async Task<bool> WaitAndClickAsync(
-        VisionSpec spec,
-        int timeoutMs = AppConstants.TimeoutMs,
-        CancellationToken cancellationToken = default
-    )
-    {
-        var click = EnsureClickable(spec);
-        ArgumentOutOfRangeException.ThrowIfNegative(timeoutMs);
-
-        var timer = Stopwatch.StartNew();
-        while (true)
-        {
-            var frame = await CaptureAsync(cancellationToken).ConfigureAwait(false);
-            if (TryMatch(spec, frame, cancellationToken, out _))
-            {
-                await TapClickSpecAsync(click, cancellationToken).ConfigureAwait(false);
-                return true;
-            }
-            if (timer.ElapsedMilliseconds >= timeoutMs)
-            {
-                return false;
-            }
-
-            await DelayAsync(AppConstants.DelayMs, cancellationToken).ConfigureAwait(false);
-        }
     }
 
     public void Dispose()
@@ -495,7 +468,7 @@ internal sealed class Vision : IDisposable
                     continue;
                 }
 
-                var threshold = spec.MinScore ?? variant.MinScore ?? TemplateThreshold;
+                var threshold = variant.MinScore ?? TemplateThreshold;
                 var retryStartCount = allMatches?.Count ?? 0;
                 Stopwatch? allocationTimer = null;
                 MatchResult? candidate = null;

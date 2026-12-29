@@ -44,8 +44,8 @@ internal sealed class MainForm : Form
                 Application.EnableVisualStyles();
                 Application.SetCompatibleTextRenderingDefault(false);
                 var createdForm = new MainForm();
-                createdForm.HandleCreated += (_, _) => formReady.Set();
                 Volatile.Write(ref form, createdForm);
+                createdForm.HandleCreated += (_, _) => formReady.Set();
 
                 Application.Run(createdForm);
                 tcs.TrySetResult(0);

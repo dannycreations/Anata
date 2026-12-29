@@ -46,24 +46,13 @@ internal static class LogFilter
         return LogLevelFilter.All;
     }
 
-    public static bool Matches(LogLevelFilter filter, string? entryLevel) =>
-        filter == LogLevelFilter.All
-        || string.Equals(entryLevel, LevelName(filter), StringComparison.Ordinal);
-
-    private static string LevelName(LogLevelFilter filter) =>
-        filter switch
-        {
-            LogLevelFilter.Debug => "DEBUG",
-            LogLevelFilter.Info => "INFO",
-            LogLevelFilter.Warn => "WARN",
-            LogLevelFilter.Error => "ERROR",
-            _ => string.Empty,
-        };
+    public static bool Matches(LogLevelFilter filter, LogLevelFilter? entryLevel) =>
+        filter == LogLevelFilter.All || entryLevel == filter;
 }
 
 internal static class LogEntryParser
 {
-    public static bool TryGetLevel(string? line, out string level)
+    public static LogLevelFilter? ParseLevel(string? line)
     {
         // Expected format from Logger.FormatEntry: "HH:mm:ss.fff LEVEL message"
         if (
@@ -83,8 +72,7 @@ internal static class LogEntryParser
             || line[12] != ' '
         )
         {
-            level = string.Empty;
-            return false;
+            return null;
         }
 
         var end = 13;
@@ -93,24 +81,14 @@ internal static class LogEntryParser
             end++;
         }
 
-        switch (line.AsSpan(13, end - 13))
+        return line.AsSpan(13, end - 13) switch
         {
-            case "DEBUG":
-                level = "DEBUG";
-                return true;
-            case "INFO":
-                level = "INFO";
-                return true;
-            case "WARN":
-                level = "WARN";
-                return true;
-            case "ERROR":
-                level = "ERROR";
-                return true;
-            default:
-                level = string.Empty;
-                return false;
-        }
+            "DEBUG" => LogLevelFilter.Debug,
+            "INFO" => LogLevelFilter.Info,
+            "WARN" => LogLevelFilter.Warn,
+            "ERROR" => LogLevelFilter.Error,
+            _ => null,
+        };
     }
 }
 
@@ -273,9 +251,9 @@ internal sealed class LogController
     private const int MaxLogLines = 500;
     private const int MaxEntries = 2000;
 
-    private sealed class LogEntry(string? level, string text)
+    private sealed class LogEntry(LogLevelFilter? level, string text)
     {
-        public string? Level { get; } = level;
+        public LogLevelFilter? Level { get; } = level;
         public string Text { get; set; } = text;
     }
 
@@ -452,7 +430,7 @@ internal sealed class LogController
 
     private bool AddEntryLocked(string line)
     {
-        if (LogEntryParser.TryGetLevel(line, out var level))
+        if (LogEntryParser.ParseLevel(line) is { } level)
         {
             EnqueueLocked(new LogEntry(level, line));
             return LogFilter.Matches(_level, level);

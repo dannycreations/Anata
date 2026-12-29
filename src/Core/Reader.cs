@@ -716,6 +716,11 @@ internal sealed class Reader
             if (column[x] <= limit && column[x] <= column[x - 1] && column[x] <= column[x + 1])
                 valleys.Add(x);
         }
+        if (valleys.Count == 0)
+        {
+            yield return comp;
+            yield break;
+        }
         valleys.Sort(
             (a, b) =>
             {
@@ -814,12 +819,16 @@ internal sealed class Reader
             .ThenBy(a => a.Box.X0)
             .ToList();
 
-        var candidates = new List<(int I, int J, Box Box, int Ink)>();
+        var best = new double[atoms.Count + 1];
+        Array.Fill(best, double.NegativeInfinity);
+        best[0] = 0;
+        var back = new (int I, int Symbol, Box Box)[atoms.Count + 1];
         for (var i = 0; i < atoms.Count; i++)
         {
             var box = atoms[i].Box;
             var ink = 0;
-            for (var j = i; j < Math.Min(atoms.Count, i + MaxGroup); j++)
+            var end = Math.Min(atoms.Count, i + MaxGroup);
+            for (var j = i; j < end; j++)
             {
                 var b = atoms[j].Box;
                 box = new Box(
@@ -831,47 +840,33 @@ internal sealed class Reader
                 ink += atoms[j].Ink;
                 if (j > i && box.X1 - box.X0 + 1 > maxWidth * cap)
                     break;
-                candidates.Add((i, j + 1, box, ink));
-            }
-        }
-        candidates.Sort(
-            static (a, b) =>
-            {
-                var byJ = a.J.CompareTo(b.J);
-                return byJ != 0 ? byJ : a.I.CompareTo(b.I);
-            }
-        );
 
-        var best = new double[atoms.Count + 1];
-        Array.Fill(best, double.NegativeInfinity);
-        best[0] = 0;
-        var back = new (int I, int Symbol, Box Box)[atoms.Count + 1];
-        foreach (var (i, j, box, ink) in candidates)
-        {
-            var logp = LogProbabilities(atoms, i, j, box, cap, baseline);
-            var s = allowed[0];
-            var bestLogp = logp[s];
-            for (var k = 1; k < allowed.Length; k++)
-            {
-                var n = allowed[k];
-                if (logp[n] > bestLogp)
+                var next = j + 1;
+                var logp = LogProbabilities(atoms, i, next, box, cap, baseline);
+                var s = allowed[0];
+                var bestLogp = logp[s];
+                for (var k = 1; k < allowed.Length; k++)
                 {
-                    s = n;
-                    bestLogp = logp[n];
+                    var n = allowed[k];
+                    if (logp[n] > bestLogp)
+                    {
+                        s = n;
+                        bestLogp = logp[n];
+                    }
                 }
-            }
 
-            // Count only allowed classes as "is a glyph" so disallowed symbols can be discarded.
-            var glyph = LogSumExp(logp, allowed);
-            var value = best[i] + ink * (glyph + ClassWeight * (bestLogp - glyph));
-            if (value > best[j])
-                (best[j], back[j]) = (value, (i, s, box));
-            if (j == i + 1)
-            {
-                var skipP = LogSumExp(logp, disallowed);
-                value = best[i] + ink * (skipP - SkipPenalty);
-                if (value > best[j])
-                    (best[j], back[j]) = (value, (i, -1, box));
+                // Count only allowed classes as "is a glyph" so disallowed symbols can be discarded.
+                var glyph = LogSumExp(logp, allowed);
+                var value = best[i] + ink * (glyph + ClassWeight * (bestLogp - glyph));
+                if (value > best[next])
+                    (best[next], back[next]) = (value, (i, s, box));
+                if (next == i + 1)
+                {
+                    var skipP = LogSumExp(logp, disallowed);
+                    value = best[i] + ink * (skipP - SkipPenalty);
+                    if (value > best[next])
+                        (best[next], back[next]) = (value, (i, -1, box));
+                }
             }
         }
 
