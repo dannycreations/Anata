@@ -22,7 +22,6 @@ internal static class ClassicTheme
     private const int EmGetMargins = 0x00D4;
     private const uint RdwInvalidate = 0x0001;
     private const uint RdwErase = 0x0004;
-    private const uint RdwUpdateNow = 0x0100;
     private const uint RdwFrame = 0x0400;
 
     [StructLayout(LayoutKind.Sequential)]
@@ -51,6 +50,30 @@ internal static class ClassicTheme
     {
         public int Width;
         public int Height;
+    }
+
+    private sealed class BufferedLabel : Label
+    {
+        public BufferedLabel()
+        {
+            DoubleBuffered = true;
+            SetStyle(ControlStyles.CacheText, true);
+        }
+    }
+
+    private sealed class BufferedGroupBox : GroupBox
+    {
+        public BufferedGroupBox() => DoubleBuffered = true;
+    }
+
+    private sealed class BufferedPanel : Panel
+    {
+        public BufferedPanel() => DoubleBuffered = true;
+    }
+
+    private sealed class BufferedTableLayoutPanel : TableLayoutPanel
+    {
+        public BufferedTableLayoutPanel() => DoubleBuffered = true;
     }
 
     [DllImport("user32.dll", CharSet = CharSet.Unicode)]
@@ -107,6 +130,8 @@ internal static class ClassicTheme
 
     public static readonly Color BorderColor = Color.FromArgb(212, 218, 226);
 
+    public static readonly Pen BorderPen = new(BorderColor);
+
     public static readonly Color MutedText = Color.FromArgb(96, 106, 120);
 
     public static readonly Color RunningColor = Color.FromArgb(0, 128, 0);
@@ -120,6 +145,10 @@ internal static class ClassicTheme
     public static readonly Font UiFont = new("Tahoma", 8.25f);
 
     public static readonly Font MonoFont = new("Consolas", 9f);
+
+    public static Panel MakePanel() => new BufferedPanel();
+
+    public static TableLayoutPanel MakeTableLayoutPanel() => new BufferedTableLayoutPanel();
 
     public static Button MakeButton(ToolTip tips, string text, string? tip = null, int width = 84)
     {
@@ -142,12 +171,11 @@ internal static class ClassicTheme
 
     public static Label MakeLabel(ToolTip tips, string text, string? tip = null)
     {
-        var label = new Label()
+        var label = new BufferedLabel()
         {
             Text = text,
             Font = UiFont,
             ForeColor = SystemColors.ControlText,
-            BackColor = Color.Transparent,
             AutoSize = true,
         };
         if (!string.IsNullOrWhiteSpace(tip))
@@ -160,7 +188,7 @@ internal static class ClassicTheme
 
     public static GroupBox MakeGroupBox(ToolTip tips, string text, string? tip = null)
     {
-        var box = new GroupBox()
+        var box = new BufferedGroupBox()
         {
             Text = text,
             Font = UiFont,
@@ -212,16 +240,15 @@ internal static class ClassicTheme
 
         control.Paint += (_, e) =>
         {
-            using var pen = new Pen(BorderColor);
             if (top)
             {
-                e.Graphics.DrawLine(pen, 0, 0, control.ClientSize.Width, 0);
+                e.Graphics.DrawLine(BorderPen, 0, 0, control.ClientSize.Width, 0);
             }
 
             if (bottom)
             {
                 var y = control.ClientSize.Height - 1;
-                e.Graphics.DrawLine(pen, 0, y, control.ClientSize.Width, y);
+                e.Graphics.DrawLine(BorderPen, 0, y, control.ClientSize.Width, y);
             }
         };
         control.Resize += (_, _) => control.Invalidate();
@@ -360,6 +387,11 @@ internal static class ClassicTheme
 
     public static void SetLogText(TextBox box, string text, bool scrollToBottom)
     {
+        if (text.Length == 0 && box.TextLength == 0)
+        {
+            return;
+        }
+
         if (!box.IsHandleCreated)
         {
             box.Text = text;
@@ -386,12 +418,7 @@ internal static class ClassicTheme
             if (suspendRedraw)
             {
                 SendMessage(handle, WmSetRedraw, new IntPtr(1), IntPtr.Zero);
-                RedrawWindow(
-                    handle,
-                    IntPtr.Zero,
-                    IntPtr.Zero,
-                    RdwInvalidate | RdwErase | RdwFrame | RdwUpdateNow
-                );
+                RedrawWindow(handle, IntPtr.Zero, IntPtr.Zero, RdwInvalidate | RdwErase | RdwFrame);
             }
         }
     }
@@ -494,7 +521,7 @@ internal static class ClassicTheme
             if (suspendRedraw)
             {
                 SendMessage(handle, WmSetRedraw, new IntPtr(1), IntPtr.Zero);
-                var flags = RdwInvalidate | RdwFrame | RdwUpdateNow;
+                var flags = RdwInvalidate | RdwFrame;
                 if (linesRemoved > 0)
                 {
                     flags |= RdwErase;

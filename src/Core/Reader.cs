@@ -145,7 +145,7 @@ internal sealed class Reader
         var (allowed, disallowed) = digitsOnly
             ? (digitAllowed, digitDisallowed)
             : (allAllowed, blankOnly);
-        if (allowed.Length == 0)
+        if (allowed.Length == 0 || colors.Length == 0)
             return string.Empty;
 
         var tolSq = tolerance * tolerance;
@@ -395,7 +395,7 @@ internal sealed class Reader
                 changed = true;
             }
         }
-        if (bands.Count == 0)
+        if (bands.Count <= 1)
             return bands;
         var tallest = bands.Max(v => v.B - v.A);
         bands.RemoveAll(v => v.B - v.A < 0.4 * tallest);
@@ -651,14 +651,25 @@ internal sealed class Reader
     {
         if (comps.Count < 2)
             return comps;
+        var tallHeight = 0.6 * cap;
+        var tallCount = 0;
+        for (var i = 0; i < comps.Count; i++)
+        {
+            var b = comps[i].Box;
+            if (b.Y1 - b.Y0 + 1 >= tallHeight)
+                tallCount++;
+        }
+        if (tallCount < 2)
+            return comps;
+
         var radius = Math.Clamp((int)Math.Round(0.16 * cap), 2, 5);
         var scores = new double[comps.Count];
-        var tallScores = new List<double>();
+        var tallScores = new List<double>(tallCount);
         for (var i = 0; i < comps.Count; i++)
         {
             scores[i] = OutlineScore(comps[i], frame, xOffset, yOffset, radius);
             var b = comps[i].Box;
-            if (b.Y1 - b.Y0 + 1 >= 0.6 * cap)
+            if (b.Y1 - b.Y0 + 1 >= tallHeight)
                 tallScores.Add(scores[i]);
         }
         if (tallScores.Count >= 3)
@@ -672,17 +683,10 @@ internal sealed class Reader
                 return comps;
             }
         }
-        else if (tallScores.Count == 2)
-        {
-            if (
-                Math.Max(tallScores[0], tallScores[1]) < 0.90
-                || Math.Min(tallScores[0], tallScores[1]) >= 0.30
-            )
-            {
-                return comps;
-            }
-        }
-        else
+        else if (
+            Math.Max(tallScores[0], tallScores[1]) < 0.90
+            || Math.Min(tallScores[0], tallScores[1]) >= 0.30
+        )
         {
             return comps;
         }
@@ -696,13 +700,13 @@ internal sealed class Reader
         return kept.Count > 0 ? kept : comps;
     }
 
-    private static IEnumerable<Component> CutWide(Component comp, int cap)
+    private static void AppendCutWide(Component comp, int cap, List<Component> output)
     {
         var box = comp.Box;
         if (box.X1 - box.X0 + 1 <= 0.75 * cap)
         {
-            yield return comp;
-            yield break;
+            output.Add(comp);
+            return;
         }
         var runs = comp.Runs;
         var column = new int[box.X1 - box.X0 + 1];
@@ -718,8 +722,8 @@ internal sealed class Reader
         }
         if (valleys.Count == 0)
         {
-            yield return comp;
-            yield break;
+            output.Add(comp);
+            return;
         }
         valleys.Sort(
             (a, b) =>
@@ -778,7 +782,7 @@ internal sealed class Reader
                 ink += rx1 - rx0 + 1;
             }
             if (part.Count > 0)
-                yield return new Component(part, new Box(minX, minY, maxX, maxY), ink);
+                output.Add(new Component(part, new Box(minX, minY, maxX, maxY), ink));
         }
     }
 
@@ -812,12 +816,17 @@ internal sealed class Reader
             (cap, baseline) = LineMetrics(comps);
         }
 
-        var atoms = comps
-            .SelectMany(c => CutWide(c, cap))
-            .OrderBy(a => a.Box.X0 + a.Box.X1)
-            .ThenBy(a => a.Box.Y0)
-            .ThenBy(a => a.Box.X0)
-            .ToList();
+        var atoms = new List<Component>(comps.Count);
+        foreach (var comp in comps)
+            AppendCutWide(comp, cap, atoms);
+        if (atoms.Count > 1)
+        {
+            atoms = atoms
+                .OrderBy(a => a.Box.X0 + a.Box.X1)
+                .ThenBy(a => a.Box.Y0)
+                .ThenBy(a => a.Box.X0)
+                .ToList();
+        }
 
         var best = new double[atoms.Count + 1];
         Array.Fill(best, double.NegativeInfinity);
@@ -954,17 +963,16 @@ internal sealed class Reader
         features[ids.Length + 5] = gw * gw;
 
         var z = new double[weights.Length];
-        for (var c = 0; c < z.Length; c++)
-        {
-            z[c] = bias[c];
-            for (var f = 0; f < features.Length; f++)
-                z[c] += weights[c][f] * features[f];
-        }
         var top = double.NegativeInfinity;
         for (var c = 0; c < z.Length; c++)
         {
-            if (z[c] > top)
-                top = z[c];
+            var sum = bias[c];
+            var row = weights[c];
+            for (var f = 0; f < features.Length; f++)
+                sum += row[f] * features[f];
+            z[c] = sum;
+            if (sum > top)
+                top = sum;
         }
         var expSum = 0.0;
         for (var c = 0; c < z.Length; c++)

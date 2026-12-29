@@ -62,6 +62,7 @@ internal sealed class ConfigView : TabPage
     private readonly Button _saveButton;
     private bool _loading;
     private bool _readOnly;
+    private bool _readOnlyInitialized;
 
     public event EventHandler? SaveRequested;
 
@@ -72,6 +73,7 @@ internal sealed class ConfigView : TabPage
     {
         _controller = controller ?? throw new ArgumentNullException(nameof(controller));
         BackColor = ClassicTheme.Face;
+        DoubleBuffered = true;
 
         var attackFields = FieldsFor("attack-mode");
         var battleMonitorFields = FieldsFor("battle-monitor");
@@ -86,22 +88,18 @@ internal sealed class ConfigView : TabPage
         var emulatorHeight = GroupHeight(emulatorFields.Length);
         var middleHeight = searchHeight + GroupGap + collectorHeight + GroupGap + otherHeight;
 
-        var scrollHost = new Panel
-        {
-            Dock = DockStyle.Fill,
-            AutoScroll = true,
-            BackColor = ClassicTheme.Face,
-            Padding = new Padding(8, 6, 8, 6),
-        };
+        var scrollHost = ClassicTheme.MakePanel();
+        scrollHost.Dock = DockStyle.Fill;
+        scrollHost.AutoScroll = true;
+        scrollHost.BackColor = ClassicTheme.Face;
+        scrollHost.Padding = new Padding(8, 6, 8, 6);
 
-        var root = new TableLayoutPanel
-        {
-            Dock = DockStyle.Top,
-            Height = attackHeight + GroupGap + middleHeight + GroupGap + emulatorHeight,
-            ColumnCount = 1,
-            RowCount = 3,
-            BackColor = ClassicTheme.Face,
-        };
+        var root = ClassicTheme.MakeTableLayoutPanel();
+        root.Dock = DockStyle.Top;
+        root.Height = attackHeight + GroupGap + middleHeight + GroupGap + emulatorHeight;
+        root.ColumnCount = 1;
+        root.RowCount = 3;
+        root.BackColor = ClassicTheme.Face;
         root.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
         root.RowStyles.Add(new RowStyle(SizeType.Absolute, attackHeight + GroupGap));
         root.RowStyles.Add(new RowStyle(SizeType.Absolute, middleHeight + GroupGap));
@@ -113,24 +111,20 @@ internal sealed class ConfigView : TabPage
             0
         );
 
-        var middle = new TableLayoutPanel
-        {
-            Dock = DockStyle.Fill,
-            ColumnCount = 2,
-            RowCount = 1,
-            Margin = new Padding(0, 0, 0, GroupGap),
-        };
+        var middle = ClassicTheme.MakeTableLayoutPanel();
+        middle.Dock = DockStyle.Fill;
+        middle.ColumnCount = 2;
+        middle.RowCount = 1;
+        middle.Margin = new Padding(0, 0, 0, GroupGap);
         middle.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 50));
         middle.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 50));
         middle.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
 
-        var leftColumn = new TableLayoutPanel
-        {
-            Dock = DockStyle.Fill,
-            ColumnCount = 1,
-            RowCount = 3,
-            Margin = new Padding(0, 0, 4, 0),
-        };
+        var leftColumn = ClassicTheme.MakeTableLayoutPanel();
+        leftColumn.Dock = DockStyle.Fill;
+        leftColumn.ColumnCount = 1;
+        leftColumn.RowCount = 3;
+        leftColumn.Margin = new Padding(0, 0, 4, 0);
         leftColumn.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
         leftColumn.RowStyles.Add(new RowStyle(SizeType.Absolute, searchHeight + GroupGap));
         leftColumn.RowStyles.Add(new RowStyle(SizeType.Absolute, collectorHeight + GroupGap));
@@ -173,21 +167,17 @@ internal sealed class ConfigView : TabPage
         );
         scrollHost.Controls.Add(root);
 
-        var bottomBar = new Panel
-        {
-            Dock = DockStyle.Bottom,
-            Height = 36,
-            BackColor = ClassicTheme.SubtleSurface,
-        };
+        var bottomBar = ClassicTheme.MakePanel();
+        bottomBar.Dock = DockStyle.Bottom;
+        bottomBar.Height = 36;
+        bottomBar.BackColor = ClassicTheme.SubtleSurface;
         ClassicTheme.AddHorizontalBorder(bottomBar, top: true);
 
-        var bottomLayout = new TableLayoutPanel
-        {
-            Dock = DockStyle.Fill,
-            ColumnCount = 3,
-            RowCount = 1,
-            Padding = new Padding(8, 6, 8, 6),
-        };
+        var bottomLayout = ClassicTheme.MakeTableLayoutPanel();
+        bottomLayout.Dock = DockStyle.Fill;
+        bottomLayout.ColumnCount = 3;
+        bottomLayout.RowCount = 1;
+        bottomLayout.Padding = new Padding(8, 6, 8, 6);
         bottomLayout.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
         bottomLayout.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 90));
         bottomLayout.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 84));
@@ -244,10 +234,14 @@ internal sealed class ConfigView : TabPage
 
     public void UpdateState(bool readOnly, bool saveEnabled, bool reloadEnabled, string hint)
     {
-        _readOnly = readOnly;
-        foreach (var row in _rows)
+        if (!_readOnlyInitialized || _readOnly != readOnly)
         {
-            row.ApplyEnabled?.Invoke(readOnly);
+            _readOnlyInitialized = true;
+            _readOnly = readOnly;
+            foreach (var row in _rows)
+            {
+                row.ApplyEnabled?.Invoke(readOnly);
+            }
         }
 
         _saveButton.Enabled = saveEnabled;
@@ -279,13 +273,11 @@ internal sealed class ConfigView : TabPage
         group.Dock = DockStyle.Fill;
         group.Margin = margin;
 
-        var grid = new TableLayoutPanel
-        {
-            Dock = DockStyle.Fill,
-            ColumnCount = 3,
-            RowCount = 6,
-            Padding = new Padding(8, 2, 8, 5),
-        };
+        var grid = ClassicTheme.MakeTableLayoutPanel();
+        grid.Dock = DockStyle.Fill;
+        grid.ColumnCount = 3;
+        grid.RowCount = 6;
+        grid.Padding = new Padding(8, 2, 8, 5);
         grid.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, SearchLabelWidth));
         grid.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 50));
         grid.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 50));
@@ -549,13 +541,11 @@ internal sealed class ConfigView : TabPage
         group.Dock = DockStyle.Fill;
         group.Margin = margin;
 
-        var grid = new TableLayoutPanel
-        {
-            Dock = DockStyle.Fill,
-            ColumnCount = 2,
-            RowCount = fields.Length,
-            Padding = new Padding(8, 2, 8, 5),
-        };
+        var grid = ClassicTheme.MakeTableLayoutPanel();
+        grid.Dock = DockStyle.Fill;
+        grid.ColumnCount = 2;
+        grid.RowCount = fields.Length;
+        grid.Padding = new Padding(8, 2, 8, 5);
         grid.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, labelWidth));
         grid.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
         for (var i = 0; i < fields.Length; i++)
@@ -629,11 +619,9 @@ internal sealed class ConfigView : TabPage
                 };
                 if (field.Browse)
                 {
-                    var cellPanel = new Panel
-                    {
-                        Dock = DockStyle.Fill,
-                        Margin = new Padding(0, 1, 0, 1),
-                    };
+                    var cellPanel = ClassicTheme.MakePanel();
+                    cellPanel.Dock = DockStyle.Fill;
+                    cellPanel.Margin = new Padding(0, 1, 0, 1);
                     Button browse = ClassicTheme.MakeButton(
                         _tips,
                         "...",

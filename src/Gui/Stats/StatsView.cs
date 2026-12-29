@@ -47,24 +47,25 @@ internal sealed class StatsView : TabPage
     private readonly ResourceRow _deadBaseGain;
     private readonly Label _liveBaseAttacked;
     private readonly ResourceRow _liveBaseGain;
+    private StatsSnapshot? _lastSnapshot;
 
     public StatsView()
         : base("Stats")
     {
         BackColor = ClassicTheme.Face;
+        DoubleBuffered = true;
 
         var lootHeight = GroupChromeHeight + 10 + HeaderRowHeight + 6 * DataRowHeight;
         var baseHeight = GroupChromeHeight + 10 + HeaderRowHeight + 2 * DataRowHeight;
 
-        var root = new TableLayoutPanel
-        {
-            Dock = DockStyle.Top,
-            Height = 14 + HintHeight + TopRowHeight + GroupGap + lootHeight + GroupGap + baseHeight,
-            ColumnCount = 1,
-            RowCount = 4,
-            BackColor = ClassicTheme.Face,
-            Padding = new Padding(8, 6, 8, 8),
-        };
+        var root = ClassicTheme.MakeTableLayoutPanel();
+        root.Dock = DockStyle.Top;
+        root.Height =
+            14 + HintHeight + TopRowHeight + GroupGap + lootHeight + GroupGap + baseHeight;
+        root.ColumnCount = 1;
+        root.RowCount = 4;
+        root.BackColor = ClassicTheme.Face;
+        root.Padding = new Padding(8, 6, 8, 8);
         root.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
         root.RowStyles.Add(new RowStyle(SizeType.Absolute, HintHeight));
         root.RowStyles.Add(new RowStyle(SizeType.Absolute, TopRowHeight + GroupGap));
@@ -83,14 +84,12 @@ internal sealed class StatsView : TabPage
         hint.Margin = Padding.Empty;
         root.Controls.Add(hint, 0, 0);
 
-        var topRow = new TableLayoutPanel
-        {
-            Dock = DockStyle.Fill,
-            ColumnCount = 2,
-            RowCount = 1,
-            BackColor = ClassicTheme.Face,
-            Margin = new Padding(0, 0, 0, GroupGap),
-        };
+        var topRow = ClassicTheme.MakeTableLayoutPanel();
+        topRow.Dock = DockStyle.Fill;
+        topRow.ColumnCount = 2;
+        topRow.RowCount = 1;
+        topRow.BackColor = ClassicTheme.Face;
+        topRow.Margin = new Padding(0, 0, 0, GroupGap);
         topRow.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 40));
         topRow.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 60));
         topRow.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
@@ -141,28 +140,71 @@ internal sealed class StatsView : TabPage
     {
         ArgumentNullException.ThrowIfNull(snapshot);
 
+        var prev = _lastSnapshot;
+        _lastSnapshot = snapshot;
+
         _elapsedValue.Text = MainController.FormatElapsed(snapshot.Elapsed);
-        _attackedValue.Text = FormatCount(snapshot.Attacked);
-        _skippedValue.Text = FormatCount(snapshot.Skipped);
+        if (prev is null || prev.Attacked != snapshot.Attacked)
+        {
+            _attackedValue.Text = FormatCount(snapshot.Attacked);
+        }
 
-        _winRateValue.Text = FormatPercent(snapshot.Results.WinPercent);
-        _avgDestructionValue.Text = FormatPercent(snapshot.Results.AvgDamagePercent);
-        _zeroStarsValue.Text = FormatCount(snapshot.Results.ZeroStars);
-        _oneStarValue.Text = FormatCount(snapshot.Results.OneStar);
-        _twoStarsValue.Text = FormatCount(snapshot.Results.TwoStars);
-        _threeStarsValue.Text = FormatCount(snapshot.Results.ThreeStars);
+        if (prev is null || prev.Skipped != snapshot.Skipped)
+        {
+            _skippedValue.Text = FormatCount(snapshot.Skipped);
+        }
 
-        _startedWith.Update(snapshot.StartedWith);
-        _totalGain.Update(snapshot.TotalGain);
-        _bonusGain.Update(snapshot.BonusGain);
-        _avgGain.Update(snapshot.AvgGain);
-        _topGain.Update(snapshot.TopGain);
-        _gainPerHour.Update(snapshot.GainPerHour);
+        if (prev is null || prev.Results != snapshot.Results)
+        {
+            _winRateValue.Text = FormatPercent(snapshot.Results.WinPercent);
+            _avgDestructionValue.Text = FormatPercent(snapshot.Results.AvgDamagePercent);
+            _zeroStarsValue.Text = FormatCount(snapshot.Results.ZeroStars);
+            _oneStarValue.Text = FormatCount(snapshot.Results.OneStar);
+            _twoStarsValue.Text = FormatCount(snapshot.Results.TwoStars);
+            _threeStarsValue.Text = FormatCount(snapshot.Results.ThreeStars);
+        }
 
-        _deadBaseAttacked.Text = FormatCount(snapshot.DeadBase.Attacked);
-        _deadBaseGain.Update(snapshot.DeadBase.Gain);
-        _liveBaseAttacked.Text = FormatCount(snapshot.LiveBase.Attacked);
-        _liveBaseGain.Update(snapshot.LiveBase.Gain);
+        if (prev is null || prev.StartedWith != snapshot.StartedWith)
+        {
+            _startedWith.Update(snapshot.StartedWith);
+        }
+
+        if (prev is null || prev.TotalGain != snapshot.TotalGain)
+        {
+            _totalGain.Update(snapshot.TotalGain);
+        }
+
+        if (prev is null || prev.BonusGain != snapshot.BonusGain)
+        {
+            _bonusGain.Update(snapshot.BonusGain);
+        }
+
+        if (prev is null || prev.AvgGain != snapshot.AvgGain)
+        {
+            _avgGain.Update(snapshot.AvgGain);
+        }
+
+        if (prev is null || prev.TopGain != snapshot.TopGain)
+        {
+            _topGain.Update(snapshot.TopGain);
+        }
+
+        if (prev is null || prev.GainPerHour != snapshot.GainPerHour)
+        {
+            _gainPerHour.Update(snapshot.GainPerHour);
+        }
+
+        if (prev is null || prev.DeadBase != snapshot.DeadBase)
+        {
+            _deadBaseAttacked.Text = FormatCount(snapshot.DeadBase.Attacked);
+            _deadBaseGain.Update(snapshot.DeadBase.Gain);
+        }
+
+        if (prev is null || prev.LiveBase != snapshot.LiveBase)
+        {
+            _liveBaseAttacked.Text = FormatCount(snapshot.LiveBase.Attacked);
+            _liveBaseGain.Update(snapshot.LiveBase.Gain);
+        }
     }
 
     protected override void Dispose(bool disposing)
@@ -186,14 +228,12 @@ internal sealed class StatsView : TabPage
         group.Dock = DockStyle.Fill;
         group.Margin = margin;
 
-        var table = new TableLayoutPanel
-        {
-            Dock = DockStyle.Fill,
-            ColumnCount = 2,
-            RowCount = 3,
-            BackColor = ClassicTheme.Face,
-            Padding = new Padding(8, 4, 8, 6),
-        };
+        var table = ClassicTheme.MakeTableLayoutPanel();
+        table.Dock = DockStyle.Fill;
+        table.ColumnCount = 2;
+        table.RowCount = 3;
+        table.BackColor = ClassicTheme.Face;
+        table.Padding = new Padding(8, 4, 8, 6);
         table.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 55));
         table.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 45));
         for (var row = 0; row < 3; row++)
@@ -243,14 +283,12 @@ internal sealed class StatsView : TabPage
         group.Dock = DockStyle.Fill;
         group.Margin = margin;
 
-        var grid = new TableLayoutPanel
-        {
-            Dock = DockStyle.Fill,
-            ColumnCount = 4,
-            RowCount = 4,
-            BackColor = ClassicTheme.Face,
-            Padding = new Padding(8, 4, 8, 6),
-        };
+        var grid = ClassicTheme.MakeTableLayoutPanel();
+        grid.Dock = DockStyle.Fill;
+        grid.ColumnCount = 4;
+        grid.RowCount = 4;
+        grid.BackColor = ClassicTheme.Face;
+        grid.Padding = new Padding(8, 4, 8, 6);
         for (var col = 0; col < 4; col++)
         {
             grid.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 25));
@@ -490,14 +528,12 @@ internal sealed class StatsView : TabPage
         int extraColumnWidth
     )
     {
-        var table = new TableLayoutPanel
-        {
-            Dock = DockStyle.Fill,
-            ColumnCount = columnCount,
-            RowCount = rowCount,
-            BackColor = ClassicTheme.Face,
-            Padding = new Padding(8, 4, 8, 6),
-        };
+        var table = ClassicTheme.MakeTableLayoutPanel();
+        table.Dock = DockStyle.Fill;
+        table.ColumnCount = columnCount;
+        table.RowCount = rowCount;
+        table.BackColor = ClassicTheme.Face;
+        table.Padding = new Padding(8, 4, 8, 6);
         table.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, MetricLabelWidth));
         if (extraColumnWidth > 0)
         {
@@ -527,9 +563,14 @@ internal sealed class StatsView : TabPage
                 return;
             }
 
-            using var pen = new Pen(ClassicTheme.BorderColor);
             var y = e.CellBounds.Bottom - 1;
-            e.Graphics.DrawLine(pen, e.CellBounds.Left, y, e.CellBounds.Right, y);
+            e.Graphics.DrawLine(
+                ClassicTheme.BorderPen,
+                e.CellBounds.Left,
+                y,
+                e.CellBounds.Right,
+                y
+            );
         };
 
     private void AddHeaderRow(TableLayoutPanel table, params string[] headers)

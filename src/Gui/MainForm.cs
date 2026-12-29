@@ -13,6 +13,7 @@ internal sealed class MainForm : Form
 {
     private const int FormWidth = 920;
     private const int FormHeight = 600;
+    private const int WsExComposited = 0x02000000;
 
     private readonly Container _components = new();
     private readonly System.Windows.Forms.Timer _timer;
@@ -24,6 +25,17 @@ internal sealed class MainForm : Form
     private readonly DebugView _debugView;
     private readonly MainView _view;
     private bool _suppressDirtyRefresh;
+    private bool _wasMinimized;
+
+    protected override CreateParams CreateParams
+    {
+        get
+        {
+            var cp = base.CreateParams;
+            cp.ExStyle |= WsExComposited;
+            return cp;
+        }
+    }
 
     internal static async Task<int> RunGui(CancellationToken cancellationToken)
     {
@@ -96,6 +108,7 @@ internal sealed class MainForm : Form
         Text = "Anata";
         Font = ClassicTheme.UiFont;
         BackColor = ClassicTheme.Face;
+        DoubleBuffered = true;
         FormBorderStyle = FormBorderStyle.Sizable;
         MaximizeBox = true;
         ClientSize = new Size(FormWidth, FormHeight);
@@ -109,7 +122,10 @@ internal sealed class MainForm : Form
         _logView = new LogView(() => _profileView.SelectedName);
         _configView = new ConfigView(_controller.Config);
         _statsView = new StatsView();
-        _debugView = new DebugView(() => _profileView.SelectedName, _controller.GetOrCreateSession);
+        _debugView = new DebugView(
+            () => _profileView.SelectedName,
+            _controller.Profiles.GetOrCreate
+        );
         _view = new MainView(_profileView, _logView, _configView, _statsView, _debugView)
         {
             Dock = DockStyle.Fill,
@@ -138,6 +154,15 @@ internal sealed class MainForm : Form
         _view.PauseResumeRequested += (_, _) => TogglePauseResume();
         _view.StartStopAllRequested += (_, _) => ToggleStartStopAll();
         _view.PauseResumeAllRequested += (_, _) => TogglePauseResumeAll();
+        _view.TabChanged += (_, _) =>
+        {
+            if (_view.IsStatsSelected && WindowState != FormWindowState.Minimized)
+            {
+                _statsView.UpdateStats(
+                    GetSelectedSession()?.SnapshotStats() ?? StatsSnapshot.Empty
+                );
+            }
+        };
 
         _controller.Config.DirtyChanged += OnConfigDirtyChanged;
         _timer.Tick += (_, _) => OnTimerTick();
@@ -145,6 +170,21 @@ internal sealed class MainForm : Form
 
         RefreshProfileList(preferredName: null);
         _timer.Start();
+    }
+
+    protected override void OnResize(EventArgs e)
+    {
+        base.OnResize(e);
+        var minimized = WindowState == FormWindowState.Minimized;
+        if (_wasMinimized && !minimized)
+        {
+            _wasMinimized = false;
+            UpdateStatusPane(GetSelectedSession());
+        }
+        else
+        {
+            _wasMinimized = minimized;
+        }
     }
 
     protected override void Dispose(bool disposing)
@@ -161,6 +201,11 @@ internal sealed class MainForm : Form
     }
 
     private string? SelectedName => _profileView.SelectedName;
+
+    private ProfileSession? GetSelectedSession() =>
+        SelectedName is { } name && _controller.Profiles.TryGetSession(name, out var session)
+            ? session
+            : null;
 
     private void OnConfigDirtyChanged(object? sender, EventArgs e)
     {
@@ -233,12 +278,7 @@ internal sealed class MainForm : Form
         {
             if (string.Equals(session.Name, SelectedName, StringComparison.OrdinalIgnoreCase))
             {
-                var stats = session.SnapshotStats();
-                _view.UpdateStatus(
-                    session.Resources,
-                    MainController.FormatElapsed(session.IsRunning ? stats.Elapsed : null)
-                );
-                _statsView.UpdateStats(stats);
+                UpdateStatusPane(session);
             }
         });
 
@@ -262,12 +302,19 @@ internal sealed class MainForm : Form
             return;
         }
 
-        var name = SelectedName;
-        if (_controller.IsSelectedSessionRunning(name))
+        if (WindowState == FormWindowState.Minimized)
         {
-            var stats = _controller.GetStats(name);
+            return;
+        }
+
+        if (GetSelectedSession() is { IsRunning: true } session)
+        {
+            var stats = session.SnapshotStats();
             _view.UpdateElapsed(MainController.FormatElapsed(stats.Elapsed));
-            _statsView.UpdateStats(stats);
+            if (_view.IsStatsSelected)
+            {
+                _statsView.UpdateStats(stats);
+            }
         }
     }
 
@@ -295,20 +342,25 @@ internal sealed class MainForm : Form
     {
         _profileView.SyncStatus();
         UpdateActionButtons();
-        UpdateStatusPane();
+        UpdateStatusPane(GetSelectedSession());
     }
 
-    private void UpdateStatusPane()
+    private void UpdateStatusPane(ProfileSession? session)
     {
-        var name = SelectedName;
-        var stats = _controller.GetStats(name);
+        if (WindowState == FormWindowState.Minimized)
+        {
+            return;
+        }
+
+        var stats = session?.SnapshotStats() ?? StatsSnapshot.Empty;
         _view.UpdateStatus(
-            _controller.GetVillageResources(name),
-            MainController.FormatElapsed(
-                _controller.IsSelectedSessionRunning(name) ? stats.Elapsed : null
-            )
+            session?.Resources,
+            MainController.FormatElapsed(session?.IsRunning == true ? stats.Elapsed : null)
         );
-        _statsView.UpdateStats(stats);
+        if (_view.IsStatsSelected)
+        {
+            _statsView.UpdateStats(stats);
+        }
     }
 
     private void UpdateActionButtons()
@@ -319,7 +371,11 @@ internal sealed class MainForm : Form
         );
         _profileView.Enabled = snapshot.ControlsEnabled;
         _view.UpdateButtons(snapshot);
-        _configView.Text = _controller.Config.IsDirty ? "Config *" : "Config";
+        var configTabText = snapshot.ConfigDirty ? "Config *" : "Config";
+        if (!string.Equals(_configView.Text, configTabText, StringComparison.Ordinal))
+        {
+            _configView.Text = configTabText;
+        }
         _configView.UpdateState(
             snapshot.ConfigReadOnly,
             snapshot.SaveEnabled,
@@ -355,7 +411,7 @@ internal sealed class MainForm : Form
             return;
         }
 
-        var outcome = _controller.Start(name);
+        var outcome = _controller.Profiles.Start(name);
         if (outcome.Result == StartResult.Started)
         {
             if (string.Equals(SelectedName, name, StringComparison.OrdinalIgnoreCase))
@@ -402,7 +458,7 @@ internal sealed class MainForm : Form
             return;
         }
 
-        if (_controller.TryStop(name))
+        if (_controller.Profiles.Stop(name))
         {
             RefreshChrome();
             return;
@@ -426,7 +482,7 @@ internal sealed class MainForm : Form
             return;
         }
 
-        if (_controller.TryStopAll())
+        if (_controller.Profiles.StopAll())
         {
             RefreshChrome();
             return;

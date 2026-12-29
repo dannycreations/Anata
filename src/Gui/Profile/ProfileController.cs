@@ -464,14 +464,7 @@ internal sealed class ProfileSession(string name, string directory) : IDisposabl
             }
         }
 
-        try
-        {
-            LineReceived?.Invoke(this, line);
-        }
-        catch (Exception ex) when (ex is InvalidOperationException or ObjectDisposedException)
-        {
-            // UI teardown must never fault a bot run.
-        }
+        InvokeQuietly(LineReceived, line);
     }
 
     public void AddAttack(MatchMode? baseMode, EndBattleResult report)
@@ -490,14 +483,7 @@ internal sealed class ProfileSession(string name, string directory) : IDisposabl
             _stats.RecordAttack(baseMode, report);
         }
 
-        try
-        {
-            AttackLogged?.Invoke(this, entry);
-        }
-        catch (Exception ex) when (ex is InvalidOperationException or ObjectDisposedException)
-        {
-            // UI teardown must never fault a bot run.
-        }
+        InvokeQuietly(AttackLogged, entry);
     }
 
     public void RecordSkippedBase()
@@ -505,14 +491,6 @@ internal sealed class ProfileSession(string name, string directory) : IDisposabl
         lock (_gate)
         {
             _stats.RecordSkippedBase();
-        }
-    }
-
-    public void ClearLines()
-    {
-        lock (_gate)
-        {
-            _lines.Clear();
         }
     }
 
@@ -570,20 +548,41 @@ internal sealed class ProfileSession(string name, string directory) : IDisposabl
         }
     }
 
+    private void InvokeQuietly(Action<ProfileSession>? handler)
+    {
+        try
+        {
+            handler?.Invoke(this);
+        }
+        catch (Exception ex) when (ex is InvalidOperationException or ObjectDisposedException)
+        {
+            // UI teardown must never fault a bot run.
+        }
+    }
+
+    private void InvokeQuietly<T>(Action<ProfileSession, T>? handler, T arg)
+    {
+        try
+        {
+            handler?.Invoke(this, arg);
+        }
+        catch (Exception ex) when (ex is InvalidOperationException or ObjectDisposedException)
+        {
+            // UI teardown must never fault a bot run.
+        }
+    }
+
     private void AddGuiLine(string level, string message) =>
         AddLine(Logger.FormatEntry(level, message));
 
     private void RaiseCycleReturnedHome()
     {
-        ClearLines();
-        try
+        lock (_gate)
         {
-            CycleReturnedHome?.Invoke(this);
+            _lines.Clear();
         }
-        catch (Exception ex) when (ex is InvalidOperationException or ObjectDisposedException)
-        {
-            // UI teardown must not fault a bot run.
-        }
+
+        InvokeQuietly(CycleReturnedHome);
     }
 
     private void UpdateResources(VillageResources resources)
@@ -594,14 +593,7 @@ internal sealed class ProfileSession(string name, string directory) : IDisposabl
             _stats.RecordResources(resources);
         }
 
-        try
-        {
-            ResourcesUpdated?.Invoke(this);
-        }
-        catch (Exception ex) when (ex is InvalidOperationException or ObjectDisposedException)
-        {
-            // UI teardown must not fault a bot run.
-        }
+        InvokeQuietly(ResourcesUpdated);
     }
 
     private async Task RunGuardedAsync(
@@ -671,22 +663,10 @@ internal sealed class ProfileSession(string name, string directory) : IDisposabl
             AddGuiLine("ERROR", $"Profile exited with code {exitCode}");
         }
 
-        RaiseFinished();
+        InvokeQuietly(Finished);
     }
 
     private void SetStatus(ProfileStatus status) => Volatile.Write(ref _status, (int)status);
-
-    private void RaiseFinished()
-    {
-        try
-        {
-            Finished?.Invoke(this);
-        }
-        catch (Exception ex) when (ex is InvalidOperationException or ObjectDisposedException)
-        {
-            // UI teardown must not fault the run.
-        }
-    }
 }
 
 internal enum StartResult
@@ -788,17 +768,8 @@ internal sealed class ProfileController : IDisposable
         return session;
     }
 
-    public bool TryGetSession(string name, [NotNullWhen(true)] out ProfileSession? session)
-    {
-        if (_sessions.TryGetValue(name, out var found))
-        {
-            session = found;
-            return true;
-        }
-
-        session = null;
-        return false;
-    }
+    public bool TryGetSession(string name, [NotNullWhen(true)] out ProfileSession? session) =>
+        _sessions.TryGetValue(name, out session);
 
     public StartOutcome Start(string name)
     {

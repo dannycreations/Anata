@@ -70,11 +70,6 @@ internal sealed partial class HomeVillageWorkflow
         var anyIntercepted = false;
         var heroFrame = providedFrame;
 
-        if (heroFrame is not null)
-        {
-            heroes.LastHealthCheckTimestamp = Stopwatch.GetTimestamp();
-        }
-
         foreach (var heroIndex in CsvHeroDeployment.CheckOrder)
         {
             if (suppressWarden && heroIndex == CsvHeroDeployment.WardenIndex)

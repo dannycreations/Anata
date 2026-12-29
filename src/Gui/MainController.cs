@@ -2,7 +2,6 @@ using Anata.Config;
 using Anata.Core;
 using Anata.Gui.Config;
 using Anata.Gui.Profile;
-using Anata.Workflow;
 
 namespace Anata.Gui;
 
@@ -36,6 +35,7 @@ internal readonly record struct ActionButtonsSnapshot(
     string PauseResumeAllText,
     bool PauseResumeAllEnabled,
     bool ConfigReadOnly,
+    bool ConfigDirty,
     bool SaveEnabled,
     bool ReloadEnabled,
     string ConfigHint
@@ -71,8 +71,6 @@ internal sealed class MainController : IDisposable
     public bool IsCloseRequested => _closeRequested;
 
     public bool ForceClose => _forceClose;
-
-    public ProfileSession GetOrCreateSession(string name) => _profiles.GetOrCreate(name);
 
     public LoadedProfile LoadProfile(string? name)
     {
@@ -120,11 +118,9 @@ internal sealed class MainController : IDisposable
         return false;
     }
 
-    public bool CanSaveConfig(string name) => !_closeRequested && !_profiles.IsRunning(name);
-
     public SaveConfigResult SaveConfig(string name)
     {
-        if (_selectedConfig is not { } config || !CanSaveConfig(name))
+        if (_selectedConfig is not { } config || _closeRequested || _profiles.IsRunning(name))
         {
             return new SaveConfigResult(Saved: false, ErrorMessage: null);
         }
@@ -182,8 +178,6 @@ internal sealed class MainController : IDisposable
         }
     }
 
-    public StartOutcome Start(string name) => _profiles.Start(name);
-
     public ProfileSession? StartAll(string? selectedName, IReadOnlyList<string> profileNames)
     {
         ProfileSession? startedSelected = null;
@@ -206,10 +200,6 @@ internal sealed class MainController : IDisposable
 
         return startedSelected;
     }
-
-    public bool TryStop(string name) => _profiles.Stop(name);
-
-    public bool TryStopAll() => _profiles.StopAll();
 
     public bool TogglePauseResume(string name)
     {
@@ -265,9 +255,6 @@ internal sealed class MainController : IDisposable
         _closeRequested
         && (CanCloseNow(isDebugBusy) || Environment.TickCount64 >= _closeDeadlineTick);
 
-    public bool IsSelectedSessionRunning(string? selectedName) =>
-        selectedName is not null && _profiles.IsRunning(selectedName);
-
     public bool HandleSessionFinished(bool isDebugBusy)
     {
         if (_closeRequested && CanCloseNow(isDebugBusy))
@@ -300,19 +287,17 @@ internal sealed class MainController : IDisposable
 
     public void MarkForceClose() => _forceClose = true;
 
-    public VillageResources? GetVillageResources(string? selectedName) =>
-        GetSession(selectedName)?.Resources;
-
-    public StatsSnapshot GetStats(string? selectedName) =>
-        GetSession(selectedName)?.SnapshotStats() ?? StatsSnapshot.Empty;
-
     public ActionButtonsSnapshot GetActionButtonsSnapshot(
         string? selectedName,
         IReadOnlyList<string> profileNames
     )
     {
         var hasSelection = selectedName is not null;
-        var session = GetSession(selectedName);
+        ProfileSession? session = null;
+        if (selectedName is not null)
+        {
+            _profiles.TryGetSession(selectedName, out session);
+        }
 
         var running = session?.IsRunning == true;
         var status = session?.Status;
@@ -338,6 +323,7 @@ internal sealed class MainController : IDisposable
             PauseResumeAllText: state.AnyPaused && !state.AnyRunning ? "Resume All" : "Pause All",
             PauseResumeAllEnabled: !_closeRequested && (state.AnyRunning || state.AnyPaused),
             ConfigReadOnly: configReadOnly,
+            ConfigDirty: isDirty,
             SaveEnabled: !configReadOnly && isDirty,
             ReloadEnabled: !configReadOnly,
             ConfigHint: configHint
@@ -359,9 +345,4 @@ internal sealed class MainController : IDisposable
         var seconds = totalSeconds % 60;
         return hours > 0 ? $"{hours}:{minutes:00}:{seconds:00}" : $"{minutes:00}:{seconds:00}";
     }
-
-    private ProfileSession? GetSession(string? selectedName) =>
-        selectedName is not null && _profiles.TryGetSession(selectedName, out var session)
-            ? session
-            : null;
 }

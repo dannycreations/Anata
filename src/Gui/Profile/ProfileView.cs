@@ -62,11 +62,14 @@ internal sealed class ProfileView : UserControl
     {
         _controller = controller ?? throw new ArgumentNullException(nameof(controller));
         BackColor = ClassicTheme.Face;
+        DoubleBuffered = true;
 
         GroupBox group = ClassicTheme.MakeGroupBox(_tips, "Profiles");
         group.Dock = DockStyle.Fill;
 
-        var listHost = new Panel { Dock = DockStyle.Fill, Padding = new Padding(8, 4, 8, 6) };
+        var listHost = ClassicTheme.MakePanel();
+        listHost.Dock = DockStyle.Fill;
+        listHost.Padding = new Padding(8, 4, 8, 6);
         _list = new ListBox
         {
             Dock = DockStyle.Fill,
@@ -93,14 +96,12 @@ internal sealed class ProfileView : UserControl
         _list.MouseDoubleClick += (_, _) => DoubleClicked?.Invoke(this, EventArgs.Empty);
         listHost.Controls.Add(_list);
 
-        var buttonBar = new TableLayoutPanel
-        {
-            Dock = DockStyle.Bottom,
-            Height = 30,
-            ColumnCount = 3,
-            RowCount = 1,
-            Padding = new Padding(8, 0, 8, 7),
-        };
+        var buttonBar = ClassicTheme.MakeTableLayoutPanel();
+        buttonBar.Dock = DockStyle.Bottom;
+        buttonBar.Height = 30;
+        buttonBar.ColumnCount = 3;
+        buttonBar.RowCount = 1;
+        buttonBar.Padding = new Padding(8, 0, 8, 7);
         buttonBar.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 48));
         buttonBar.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 62));
         buttonBar.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
@@ -161,31 +162,7 @@ internal sealed class ProfileView : UserControl
         PopulateListItems(index);
     }
 
-    public void SetInstance(string name, string instance)
-    {
-        _configuredInstances[name] = instance;
-        var index = FindIndex(name);
-        if (index < 0)
-        {
-            return;
-        }
-
-        var item = ProfileRow.Create(name, instance, GetSession(name));
-        if (Equals(_list.Items[index], item))
-        {
-            return;
-        }
-
-        _syncing = true;
-        try
-        {
-            _list.Items[index] = item;
-        }
-        finally
-        {
-            _syncing = false;
-        }
-    }
+    public void SetInstance(string name, string instance) => _configuredInstances[name] = instance;
 
     public void SyncStatus()
     {
@@ -297,13 +274,19 @@ internal sealed class ProfileView : UserControl
             background = ControlPaint.Light(background, 0.5f);
         }
 
-        using var backgroundBrush = new SolidBrush(background);
-        e.Graphics.FillRectangle(backgroundBrush, e.Bounds);
+        if (background == SystemColors.Window)
+        {
+            e.Graphics.FillRectangle(SystemBrushes.Window, e.Bounds);
+        }
+        else
+        {
+            using var backgroundBrush = new SolidBrush(background);
+            e.Graphics.FillRectangle(backgroundBrush, e.Bounds);
+        }
 
         if (selected)
         {
-            using var borderPen = new Pen(SystemColors.WindowText);
-            e.Graphics.DrawRectangle(borderPen, Rectangle.Inflate(e.Bounds, -1, -1));
+            e.Graphics.DrawRectangle(SystemPens.WindowText, Rectangle.Inflate(e.Bounds, -1, -1));
         }
 
         var textBounds = e.Bounds;

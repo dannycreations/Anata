@@ -16,6 +16,7 @@ internal sealed class LogView : TabPage
     private readonly TextBox _attackLogBox;
     private int _attackLogWidth;
     private bool _attackLogResizePending;
+    private string _lastAttackLogText = string.Empty;
 
     public LogView(Func<string?> getSelectedProfile)
         : base("Log")
@@ -28,22 +29,19 @@ internal sealed class LogView : TabPage
             RefreshAttackLog
         );
         BackColor = ClassicTheme.Face;
+        DoubleBuffered = true;
 
-        var toolbar = new Panel
-        {
-            Dock = DockStyle.Top,
-            Height = 36,
-            BackColor = ClassicTheme.SubtleSurface,
-        };
+        var toolbar = ClassicTheme.MakePanel();
+        toolbar.Dock = DockStyle.Top;
+        toolbar.Height = 36;
+        toolbar.BackColor = ClassicTheme.SubtleSurface;
         ClassicTheme.AddHorizontalBorder(toolbar, bottom: true);
 
-        var toolbarLayout = new TableLayoutPanel
-        {
-            Dock = DockStyle.Fill,
-            ColumnCount = 5,
-            RowCount = 1,
-            Padding = new Padding(8, 6, 8, 6),
-        };
+        var toolbarLayout = ClassicTheme.MakeTableLayoutPanel();
+        toolbarLayout.Dock = DockStyle.Fill;
+        toolbarLayout.ColumnCount = 5;
+        toolbarLayout.RowCount = 1;
+        toolbarLayout.Padding = new Padding(8, 6, 8, 6);
         toolbarLayout.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 110));
         toolbarLayout.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 84));
         toolbarLayout.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
@@ -105,14 +103,12 @@ internal sealed class LogView : TabPage
         toolbarLayout.Controls.Add(_filterBox, 4, 0);
         toolbar.Controls.Add(toolbarLayout);
 
-        var logHost = new TableLayoutPanel
-        {
-            Dock = DockStyle.Fill,
-            ColumnCount = 1,
-            RowCount = 2,
-            BackColor = ClassicTheme.Face,
-            Padding = new Padding(8),
-        };
+        var logHost = ClassicTheme.MakeTableLayoutPanel();
+        logHost.Dock = DockStyle.Fill;
+        logHost.ColumnCount = 1;
+        logHost.RowCount = 2;
+        logHost.BackColor = ClassicTheme.Face;
+        logHost.Padding = new Padding(8);
         logHost.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
         logHost.RowStyles.Add(new RowStyle(SizeType.Percent, 70));
         logHost.RowStyles.Add(new RowStyle(SizeType.Percent, 30));
@@ -213,11 +209,14 @@ internal sealed class LogView : TabPage
 
             var entries = _controller.SnapshotAttacks();
             _attackLogWidth = GetAttackLogWidth(_attackLogBox);
-            ClassicTheme.SetLogText(
-                _attackLogBox,
-                AttackLogFormatter.Format(entries, _attackLogWidth),
-                scrollToBottom: entries.Count > 0
-            );
+            var text = AttackLogFormatter.Format(entries, _attackLogWidth);
+            if (string.Equals(text, _lastAttackLogText, StringComparison.Ordinal))
+            {
+                return;
+            }
+
+            _lastAttackLogText = text;
+            ClassicTheme.SetLogText(_attackLogBox, text, scrollToBottom: entries.Count > 0);
         });
 
     private static int GetAttackLogWidth(TextBox box)
@@ -226,7 +225,13 @@ internal sealed class LogView : TabPage
         return width > 0 ? width : AttackLogFormatter.MinWidth;
     }
 
-    private void ClearView() => ClassicTheme.RunOnUiThread(this, _logBox.Clear);
+    private void ClearView() => ClassicTheme.RunOnUiThread(this, () =>
+        {
+            if (_logBox.TextLength > 0)
+            {
+                _logBox.Clear();
+            }
+        });
 
     protected override void Dispose(bool disposing)
     {

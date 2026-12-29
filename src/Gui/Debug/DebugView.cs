@@ -32,14 +32,13 @@ internal sealed class DebugView : TabPage
         );
         _controller.StateChanged += (_, _) => RefreshButtons();
         BackColor = ClassicTheme.Face;
+        DoubleBuffered = true;
 
-        var root = new TableLayoutPanel
-        {
-            Dock = DockStyle.Fill,
-            ColumnCount = 1,
-            RowCount = 4,
-            Padding = new Padding(8, 6, 8, 8),
-        };
+        var root = ClassicTheme.MakeTableLayoutPanel();
+        root.Dock = DockStyle.Fill;
+        root.ColumnCount = 1;
+        root.RowCount = 4;
+        root.Padding = new Padding(8, 6, 8, 8);
         root.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
         root.RowStyles.Add(new RowStyle(SizeType.Absolute, 20));
         root.RowStyles.Add(new RowStyle(SizeType.Absolute, 242));
@@ -58,13 +57,11 @@ internal sealed class DebugView : TabPage
         hint.Margin = Padding.Empty;
         root.Controls.Add(hint, 0, 0);
 
-        var grid = new TableLayoutPanel
-        {
-            Dock = DockStyle.Fill,
-            ColumnCount = 2,
-            RowCount = 3,
-            Margin = Padding.Empty,
-        };
+        var grid = ClassicTheme.MakeTableLayoutPanel();
+        grid.Dock = DockStyle.Fill;
+        grid.ColumnCount = 2;
+        grid.RowCount = 3;
+        grid.Margin = Padding.Empty;
         grid.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 50));
         grid.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 50));
         grid.RowStyles.Add(new RowStyle(SizeType.Absolute, 108));
@@ -116,13 +113,11 @@ internal sealed class DebugView : TabPage
             bottomGap: 3
         );
 
-        var coordsRow = new TableLayoutPanel
-        {
-            Dock = DockStyle.Fill,
-            ColumnCount = 5,
-            RowCount = 1,
-            Margin = new Padding(0, 0, 0, 3),
-        };
+        var coordsRow = ClassicTheme.MakeTableLayoutPanel();
+        coordsRow.Dock = DockStyle.Fill;
+        coordsRow.ColumnCount = 5;
+        coordsRow.RowCount = 1;
+        coordsRow.Margin = new Padding(0, 0, 0, 3);
         coordsRow.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 18));
         coordsRow.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 50));
         coordsRow.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 22));
@@ -206,13 +201,11 @@ internal sealed class DebugView : TabPage
             26,
             23
         );
-        var templateRow = new TableLayoutPanel
-        {
-            Dock = DockStyle.Fill,
-            ColumnCount = 2,
-            RowCount = 1,
-            Margin = new Padding(0, 0, 0, 3),
-        };
+        var templateRow = ClassicTheme.MakeTableLayoutPanel();
+        templateRow.Dock = DockStyle.Fill;
+        templateRow.ColumnCount = 2;
+        templateRow.RowCount = 1;
+        templateRow.Margin = new Padding(0, 0, 0, 3);
         templateRow.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
         templateRow.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 102));
         templateRow.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
@@ -279,21 +272,17 @@ internal sealed class DebugView : TabPage
         _debugOutput.Dock = DockStyle.Fill;
         _debugOutput.Margin = Padding.Empty;
 
-        var outputHeader = new Panel
-        {
-            Dock = DockStyle.Fill,
-            Margin = new Padding(0, 6, 0, 0),
-            BackColor = ClassicTheme.SubtleSurface,
-        };
+        var outputHeader = ClassicTheme.MakePanel();
+        outputHeader.Dock = DockStyle.Fill;
+        outputHeader.Margin = new Padding(0, 6, 0, 0);
+        outputHeader.BackColor = ClassicTheme.SubtleSurface;
         ClassicTheme.AddHorizontalBorder(outputHeader, top: true);
 
-        var outputHeaderLayout = new TableLayoutPanel
-        {
-            Dock = DockStyle.Fill,
-            ColumnCount = 3,
-            RowCount = 1,
-            Padding = new Padding(6, 4, 6, 4),
-        };
+        var outputHeaderLayout = ClassicTheme.MakeTableLayoutPanel();
+        outputHeaderLayout.Dock = DockStyle.Fill;
+        outputHeaderLayout.ColumnCount = 3;
+        outputHeaderLayout.RowCount = 1;
+        outputHeaderLayout.Padding = new Padding(6, 4, 6, 4);
         outputHeaderLayout.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
         outputHeaderLayout.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 96));
         outputHeaderLayout.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 90));
@@ -344,14 +333,12 @@ internal sealed class DebugView : TabPage
     public void RefreshButtons()
     {
         var canStartAction = !_controller.IsClosing && !_controller.IsBusy;
+        var zoomEnabled =
+            !_controller.IsClosing
+            && (!_controller.IsBusy || (_controller.IsRecording && !_controller.IsZoomBusy));
         foreach (var button in _debugButtons)
         {
-            button.Enabled = canStartAction;
-        }
-
-        if (!_controller.IsClosing && _controller.IsRecording)
-        {
-            _zoomButton.Enabled = !_controller.IsZoomBusy;
+            button.Enabled = ReferenceEquals(button, _zoomButton) ? zoomEnabled : canStartAction;
         }
 
         _recordButton.Text = _controller.IsRecording ? "Stop Recording" : "Record";
@@ -399,13 +386,11 @@ internal sealed class DebugView : TabPage
         group.Dock = DockStyle.Fill;
         group.Margin = margin;
 
-        var layout = new TableLayoutPanel
-        {
-            Dock = DockStyle.Fill,
-            ColumnCount = 1,
-            RowCount = rowHeights.Length,
-            Padding = new Padding(8, 2, 8, 4),
-        };
+        var layout = ClassicTheme.MakeTableLayoutPanel();
+        layout.Dock = DockStyle.Fill;
+        layout.ColumnCount = 1;
+        layout.RowCount = rowHeights.Length;
+        layout.Padding = new Padding(8, 2, 8, 4);
         layout.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
         foreach (var height in rowHeights)
         {

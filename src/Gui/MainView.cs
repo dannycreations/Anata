@@ -30,7 +30,10 @@ internal sealed class MainView : UserControl
     private readonly Button _pauseResumeAllButton;
     private readonly TabControl _tabs;
     private readonly LogView _logView;
+    private readonly TabPage _statsView;
     private bool _showingDarkElixir = true;
+    private bool _statusInitialized;
+    private VillageResources? _lastResources;
 
     public event EventHandler? StartStopRequested;
 
@@ -39,6 +42,10 @@ internal sealed class MainView : UserControl
     public event EventHandler? StartStopAllRequested;
 
     public event EventHandler? PauseResumeAllRequested;
+
+    public event EventHandler? TabChanged;
+
+    public bool IsStatsSelected => ReferenceEquals(_tabs.SelectedTab, _statsView);
 
     public MainView(
         ProfileView profileView,
@@ -55,8 +62,10 @@ internal sealed class MainView : UserControl
         ArgumentNullException.ThrowIfNull(debugView);
 
         _logView = logView;
+        _statsView = statsView;
         BackColor = ClassicTheme.Face;
         Font = ClassicTheme.UiFont;
+        DoubleBuffered = true;
 
         profileView.Dock = DockStyle.Fill;
         profileView.Margin = Padding.Empty;
@@ -72,6 +81,7 @@ internal sealed class MainView : UserControl
         _tabs.TabPages.Add(configView);
         _tabs.TabPages.Add(statsView);
         _tabs.TabPages.Add(debugView);
+        _tabs.SelectedIndexChanged += (_, _) => TabChanged?.Invoke(this, EventArgs.Empty);
 
         var statusGroup = ClassicTheme.MakeGroupBox(
             _tips,
@@ -81,13 +91,11 @@ internal sealed class MainView : UserControl
         statusGroup.Dock = DockStyle.Fill;
         statusGroup.Margin = new Padding(0, 6, 0, 0);
 
-        _statusGrid = new TableLayoutPanel
-        {
-            Dock = DockStyle.Fill,
-            ColumnCount = 2,
-            RowCount = 3,
-            Padding = new Padding(8, 2, 8, 4),
-        };
+        _statusGrid = ClassicTheme.MakeTableLayoutPanel();
+        _statusGrid.Dock = DockStyle.Fill;
+        _statusGrid.ColumnCount = 2;
+        _statusGrid.RowCount = 3;
+        _statusGrid.Padding = new Padding(8, 2, 8, 4);
         _statusGrid.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 50));
         _statusGrid.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 50));
         _statusGrid.RowStyles.Add(new RowStyle(SizeType.Percent, 100f / 3f));
@@ -124,13 +132,11 @@ internal sealed class MainView : UserControl
         controlsGroup.Dock = DockStyle.Fill;
         controlsGroup.Margin = new Padding(0, 6, 0, 0);
 
-        var controlsGrid = new TableLayoutPanel
-        {
-            Dock = DockStyle.Fill,
-            ColumnCount = 2,
-            RowCount = 2,
-            Padding = new Padding(8, 2, 8, 6),
-        };
+        var controlsGrid = ClassicTheme.MakeTableLayoutPanel();
+        controlsGrid.Dock = DockStyle.Fill;
+        controlsGrid.ColumnCount = 2;
+        controlsGrid.RowCount = 2;
+        controlsGrid.Padding = new Padding(8, 2, 8, 6);
         controlsGrid.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 50));
         controlsGrid.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 50));
         controlsGrid.RowStyles.Add(new RowStyle(SizeType.Percent, 50));
@@ -167,13 +173,11 @@ internal sealed class MainView : UserControl
         controlsGrid.Controls.Add(_pauseResumeAllButton, 1, 1);
         controlsGroup.Controls.Add(controlsGrid);
 
-        var sidebar = new TableLayoutPanel
-        {
-            Dock = DockStyle.Fill,
-            ColumnCount = 1,
-            RowCount = 3,
-            Margin = Padding.Empty,
-        };
+        var sidebar = ClassicTheme.MakeTableLayoutPanel();
+        sidebar.Dock = DockStyle.Fill;
+        sidebar.ColumnCount = 1;
+        sidebar.RowCount = 3;
+        sidebar.Margin = Padding.Empty;
         sidebar.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
         sidebar.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
         sidebar.RowStyles.Add(new RowStyle(SizeType.Absolute, StatusRowHeight));
@@ -182,25 +186,21 @@ internal sealed class MainView : UserControl
         sidebar.Controls.Add(statusGroup, 0, 1);
         sidebar.Controls.Add(controlsGroup, 0, 2);
 
-        var mainLayout = new TableLayoutPanel
-        {
-            Dock = DockStyle.Fill,
-            ColumnCount = 2,
-            RowCount = 1,
-            Margin = Padding.Empty,
-        };
+        var mainLayout = ClassicTheme.MakeTableLayoutPanel();
+        mainLayout.Dock = DockStyle.Fill;
+        mainLayout.ColumnCount = 2;
+        mainLayout.RowCount = 1;
+        mainLayout.Margin = Padding.Empty;
         mainLayout.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, SidebarWidth));
         mainLayout.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
         mainLayout.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
         mainLayout.Controls.Add(sidebar, 0, 0);
         mainLayout.Controls.Add(_tabs, 1, 0);
 
-        var rootPanel = new Panel
-        {
-            Dock = DockStyle.Fill,
-            BackColor = ClassicTheme.Face,
-            Padding = new Padding(8),
-        };
+        var rootPanel = ClassicTheme.MakePanel();
+        rootPanel.Dock = DockStyle.Fill;
+        rootPanel.BackColor = ClassicTheme.Face;
+        rootPanel.Padding = new Padding(8);
         rootPanel.Controls.Add(mainLayout);
         Controls.Add(rootPanel);
     }
@@ -209,12 +209,18 @@ internal sealed class MainView : UserControl
 
     public void UpdateStatus(VillageResources? resources, string elapsedText)
     {
-        _goldText.Text = VillageResources.FormatAmount(resources?.Gold);
-        _elixirText.Text = VillageResources.FormatAmount(resources?.Elixir);
-        _darkElixirText.Text = VillageResources.FormatAmount(resources?.DarkElixir);
-        _gemsText.Text = VillageResources.FormatAmount(resources?.Gems);
-        _buildersText.Text = VillageResources.FormatBuilders(resources?.Builders);
-        ApplyStatusLayout(resources?.HasDarkElixir != false);
+        if (!_statusInitialized || !Equals(_lastResources, resources))
+        {
+            _statusInitialized = true;
+            _lastResources = resources;
+            _goldText.Text = VillageResources.FormatAmount(resources?.Gold);
+            _elixirText.Text = VillageResources.FormatAmount(resources?.Elixir);
+            _darkElixirText.Text = VillageResources.FormatAmount(resources?.DarkElixir);
+            _gemsText.Text = VillageResources.FormatAmount(resources?.Gems);
+            _buildersText.Text = VillageResources.FormatBuilders(resources?.Builders);
+            ApplyStatusLayout(resources?.HasDarkElixir != false);
+        }
+
         _elapsedText.Text = elapsedText;
     }
 
@@ -317,11 +323,9 @@ internal sealed class MainView : UserControl
         string tip
     )
     {
-        var cell = new Panel
-        {
-            Dock = DockStyle.Fill,
-            Margin = column == 0 ? new Padding(0, 0, 4, 0) : new Padding(4, 0, 0, 0),
-        };
+        var cell = ClassicTheme.MakePanel();
+        cell.Dock = DockStyle.Fill;
+        cell.Margin = column == 0 ? new Padding(0, 0, 4, 0) : new Padding(4, 0, 0, 0);
 
         var value = ClassicTheme.MakeLabel(_tips, "-", tip);
         value.AutoSize = false;
