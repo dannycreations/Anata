@@ -196,6 +196,49 @@ public sealed class WorkflowTests
     }
 
     [Fact]
+    public void RecordAttack_InvokesCallbackWithMatchedBaseModeAndClearsOnRestart()
+    {
+        using var harness = new WorkflowTestHarness();
+        MatchMode? receivedMode = null;
+        EndBattleResult? receivedReport = null;
+        var context = new WorkflowContext(
+            harness.Logger,
+            harness.Config,
+            harness.State,
+            harness.Device,
+            harness.Vision,
+            builderBase: false,
+            runOnce: false,
+            onAttackLogged: (baseMode, report) =>
+            {
+                receivedMode = baseMode;
+                receivedReport = report;
+            }
+        );
+        var report = new EndBattleResult(
+            Gold: 1_331_194,
+            Elixir: 1_700_920,
+            DarkElixir: 12_194,
+            Stars: 1,
+            BonusPercent: 94,
+            BonusGold: 282_000,
+            BonusElixir: 282_000,
+            BonusDarkElixir: 1_927
+        );
+
+        context.MatchedBaseMode = MatchMode.DeadBase;
+        context.LastDamage = 55;
+        context.RecordAttack(report);
+
+        Assert.Equal(MatchMode.DeadBase, receivedMode);
+        Assert.Same(report, receivedReport);
+
+        harness.Engine.ResetAllForRestart(context);
+        Assert.Null(context.MatchedBaseMode);
+        Assert.Null(context.LastDamage);
+    }
+
+    [Fact]
     public void CompleteCycle_HonorsRunOnceAndRestartFlags()
     {
         var returnedHomeCalls = 0;

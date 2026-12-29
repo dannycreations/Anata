@@ -1,7 +1,9 @@
+using System.Globalization;
 using System.Text;
 using Anata.Config;
 using Anata.Core;
 using Anata.Gui.Profile;
+using Anata.Workflow;
 
 namespace Anata.Gui.Log;
 
@@ -112,6 +114,160 @@ internal static class LogEntryParser
     }
 }
 
+internal static class AttackLogFormatter
+{
+    private const string Title = " ATTACK LOG ";
+
+    private static readonly string[] Headers =
+    [
+        "#",
+        "TIME",
+        "MODE",
+        "GOLD",
+        "ELIXIR",
+        "DE",
+        "*",
+        "%",
+        "G & E",
+        "DE",
+    ];
+
+    internal const int MinWidth = 74;
+
+    public static string Format(IReadOnlyList<AttackLogEntry> entries, int targetWidth)
+    {
+        var columnCount = Headers.Length;
+        var widths = new int[columnCount];
+        for (var col = 0; col < columnCount; col++)
+        {
+            widths[col] = Headers[col].Length;
+        }
+
+        var rows = new List<string[]>(entries.Count);
+        foreach (var entry in entries)
+        {
+            var cells = ToCells(entry);
+            rows.Add(cells);
+            for (var col = 0; col < columnCount; col++)
+            {
+                if (cells[col].Length > widths[col])
+                {
+                    widths[col] = cells[col].Length;
+                }
+            }
+        }
+
+        var contentWidth = 0;
+        for (var col = 0; col < columnCount; col++)
+        {
+            contentWidth += widths[col];
+        }
+
+        // Reserve '|' around every column and at least one space on each side of every cell.
+        var borderCount = columnCount + 1;
+        var minPadding = columnCount * 2;
+        var extraSpace = Math.Max(0, targetWidth - (contentWidth + borderCount + minPadding));
+        var baseExtra = extraSpace / columnCount;
+        var remainder = extraSpace % columnCount;
+        var lineWidth = borderCount;
+        for (var col = 0; col < columnCount; col++)
+        {
+            widths[col] += 2 + baseExtra + (col < remainder ? 1 : 0);
+            lineWidth += widths[col];
+        }
+
+        var builder = new StringBuilder(
+            (rows.Count + 2) * (lineWidth + Environment.NewLine.Length)
+        );
+        AppendBanner(builder, lineWidth);
+        AppendRow(builder, Headers, widths);
+        foreach (var row in rows)
+        {
+            AppendRow(builder, row, widths);
+        }
+
+        return builder.ToString();
+    }
+
+    private static string[] ToCells(AttackLogEntry entry)
+    {
+        var report = entry.Report;
+        var baseType = entry.BaseMode switch
+        {
+            MatchMode.LiveBase => "LB",
+            MatchMode.DeadBase => "DB",
+            _ => "-",
+        };
+        var bonusGoldAndElixir = (report.BonusGold, report.BonusElixir) switch
+        {
+            (null, null) => "-",
+            ({ } bg, { } be) when bg == be => FormatBonusAmount(bg),
+            (var bg, var be) => $"{FormatBonusAmount(bg)}/{FormatBonusAmount(be)}",
+        };
+        return
+        [
+            entry.Index.ToString(CultureInfo.InvariantCulture),
+            entry.Timestamp.ToString("HH:mm:ss", CultureInfo.InvariantCulture),
+            baseType,
+            VillageResources.FormatAmount(report.Gold),
+            VillageResources.FormatAmount(report.Elixir),
+            VillageResources.FormatAmount(report.DarkElixir),
+            report.Stars.ToString(CultureInfo.InvariantCulture),
+            report.Damage is { } damage
+                ? string.Create(CultureInfo.InvariantCulture, $"{damage}%")
+                : "-",
+            bonusGoldAndElixir,
+            FormatBonusAmount(report.BonusDarkElixir),
+        ];
+    }
+
+    private static string FormatBonusAmount(long? value)
+    {
+        if (value is not { } amount)
+        {
+            return "-";
+        }
+
+        if (amount < 1000)
+        {
+            return amount.ToString("N0", CultureInfo.InvariantCulture);
+        }
+
+        var thousands = Math.Round(amount / 1000.0, 1, MidpointRounding.AwayFromZero);
+        return string.Create(CultureInfo.InvariantCulture, $"{thousands:0.#}k");
+    }
+
+    private static void AppendBanner(StringBuilder builder, int lineWidth)
+    {
+        var innerWidth = Math.Max(Title.Length, lineWidth - 2);
+        var fill = innerWidth - Title.Length;
+        var left = fill / 2;
+        var right = fill - left;
+        builder
+            .Append('|')
+            .Append('=', left)
+            .Append(Title)
+            .Append('=', right)
+            .Append('|')
+            .AppendLine();
+    }
+
+    private static void AppendRow(StringBuilder builder, string[] cells, int[] columnWidths)
+    {
+        builder.Append('|');
+        for (var col = 0; col < cells.Length; col++)
+        {
+            var cell = cells[col];
+            var padding = columnWidths[col] - cell.Length;
+            var leftPad = padding / 2;
+            var rightPad = padding - leftPad;
+            builder.Append(' ', leftPad).Append(cell).Append(' ', rightPad).Append('|');
+        }
+
+        builder.AppendLine();
+    }
+}
+
 internal sealed class LogController
 {
     private const int MaxLogLines = 500;
@@ -129,6 +285,7 @@ internal sealed class LogController
     private readonly Action<string> _appendLine;
     private readonly Action<IReadOnlyList<string>> _setLines;
     private readonly Action _clearView;
+    private readonly Action _attackLogChanged;
 
     private LogEntry? _lastEntry;
     private LogLevelFilter _level = LogLevelFilter.All;
@@ -138,13 +295,26 @@ internal sealed class LogController
         Func<string?> getSelectedProfile,
         Action<string> appendLine,
         Action<IReadOnlyList<string>> setLines,
-        Action clearView
+        Action clearView,
+        Action attackLogChanged
     )
     {
         _getSelectedProfile = getSelectedProfile;
         _appendLine = appendLine;
         _setLines = setLines;
         _clearView = clearView;
+        _attackLogChanged = attackLogChanged;
+    }
+
+    public IReadOnlyList<AttackLogEntry> SnapshotAttacks()
+    {
+        ProfileSession? session;
+        lock (_gate)
+        {
+            session = _currentSession;
+        }
+
+        return session?.SnapshotAttacks() ?? [];
     }
 
     public void ShowFor(ProfileSession? session)
@@ -159,6 +329,7 @@ internal sealed class LogController
             }
 
             _setLines([]);
+            _attackLogChanged();
             return;
         }
 
@@ -187,6 +358,8 @@ internal sealed class LogController
         _setLines(filtered);
         session.LineReceived += OnSessionLine;
         session.CycleReturnedHome += OnCycleReturnedHome;
+        session.AttackLogged += OnSessionAttackLogged;
+        _attackLogChanged();
     }
 
     public void SetLevel(LogLevelFilter level)
@@ -255,6 +428,7 @@ internal sealed class LogController
 
         session.LineReceived -= OnSessionLine;
         session.CycleReturnedHome -= OnCycleReturnedHome;
+        session.AttackLogged -= OnSessionAttackLogged;
     }
 
     private void AppendEntry(string line, ProfileSession? expectedSession)
@@ -319,6 +493,19 @@ internal sealed class LogController
     }
 
     private void OnSessionLine(ProfileSession session, string line) => AppendEntry(line, session);
+
+    private void OnSessionAttackLogged(ProfileSession session, AttackLogEntry _)
+    {
+        lock (_gate)
+        {
+            if (!ReferenceEquals(_currentSession, session))
+            {
+                return;
+            }
+        }
+
+        _attackLogChanged();
+    }
 
     private void OnCycleReturnedHome(ProfileSession session)
     {

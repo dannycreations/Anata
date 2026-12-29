@@ -1,5 +1,4 @@
 using System.Diagnostics;
-using System.Globalization;
 using Anata.Catalog;
 using Anata.Core;
 
@@ -7,6 +6,8 @@ namespace Anata.Workflow;
 
 internal static class EndBattleHandler
 {
+    internal static readonly int ReportDelayMs = AppConstants.Delay4Ms + 1000;
+
     public static void Register(WorkflowEngine engine)
     {
         engine.Register(
@@ -34,7 +35,18 @@ internal static class EndBattleHandler
                 ctx => Vision.MatchPixels(ctx.Frame, ScreenCatalog.EndBattlePopup),
                 async (ctx, ct) =>
                 {
-                    await ReportEndBattleAsync(ctx, ct).ConfigureAwait(false);
+                    ctx.Logger.Info(
+                        $"Waiting {ReportDelayMs / 1000}s for end-of-battle report to settle"
+                    );
+                    await Vision.DelayAsync(ReportDelayMs, ct).ConfigureAwait(false);
+                    var settledFrame = await ctx.Vision.CaptureAsync(ct).ConfigureAwait(false);
+                    if (!Vision.MatchPixels(settledFrame, ScreenCatalog.EndBattlePopup))
+                    {
+                        ctx.Logger.Debug("End-of-battle popup no longer visible after settle wait");
+                        return 0;
+                    }
+
+                    await ReportEndBattleAsync(ctx, settledFrame, ct).ConfigureAwait(false);
                     return await DismissEndScreenAsync(
                             ctx,
                             engine,
@@ -65,6 +77,7 @@ internal static class EndBattleHandler
 
     private static async Task ReportEndBattleAsync(
         WorkflowContext ctx,
+        ImageFrame settledFrame,
         CancellationToken cancellationToken
     )
     {
@@ -72,7 +85,8 @@ internal static class EndBattleHandler
             .ReadAsync(
                 ct => ctx.Vision.CaptureAsync(ct),
                 cancellationToken,
-                initialFrame: ctx.Frame
+                initialFrame: settledFrame,
+                bonusSettleDelay: TimeSpan.Zero
             )
             .ConfigureAwait(false);
 
@@ -82,7 +96,13 @@ internal static class EndBattleHandler
             return;
         }
 
-        EndBattleReport.Log(ctx.Logger, report, ctx.LastDamage);
+        if (ctx.LastDamage is { } lastDamage)
+        {
+            report = report with { Damage = lastDamage };
+        }
+
+        EndBattleReport.Log(ctx.Logger, report);
+        ctx.RecordAttack(report);
     }
 
     private static async Task<int> DismissEndScreenAsync(
@@ -103,6 +123,7 @@ internal static class EndBattleHandler
 
         ctx.SurrenderRequested = false;
         ctx.AwaitingMainScreenAfterEndBattle = true;
+        ctx.MatchedBaseMode = null;
         engine.ResetCycleState();
         return AppConstants.DelayMs;
     }
@@ -116,7 +137,8 @@ internal sealed record EndBattleResult(
     long BonusPercent,
     long? BonusGold,
     long? BonusElixir,
-    long? BonusDarkElixir
+    long? BonusDarkElixir,
+    int? Damage = null
 );
 
 internal static class EndBattleReport
@@ -130,7 +152,8 @@ internal static class EndBattleReport
     )
     {
         var limit = timeout ?? TimeSpan.FromMilliseconds(AppConstants.TimeoutMs);
-        var settleDelay = bonusSettleDelay ?? TimeSpan.FromMilliseconds(AppConstants.Delay4Ms);
+        var settleDelay = bonusSettleDelay
+            ?? TimeSpan.FromMilliseconds(EndBattleHandler.ReportDelayMs);
         var timer = Stopwatch.StartNew();
         var frame = initialFrame;
         var bonusSettlePending = false;
@@ -138,7 +161,8 @@ internal static class EndBattleReport
         {
             frame ??= await capture(cancellationToken).ConfigureAwait(false);
             if (
-                !bonusSettlePending
+                settleDelay > TimeSpan.Zero
+                && !bonusSettlePending
                 && TryReadCore(frame, out _, out _, out var stars)
                 && stars >= 1
                 && Reader.ReadBonusPercent(frame, ScreenCatalog.EndBattleBonusPercent) > 0
@@ -223,13 +247,13 @@ internal static class EndBattleReport
         return true;
     }
 
-    public static void Log(Logger logger, EndBattleResult report, long? damage)
+    public static void Log(Logger logger, EndBattleResult report)
     {
         logger.Info(
             $"End battle: stars={report.Stars}, "
-                + $"loot G={Format(report.Gold)} E={Format(report.Elixir)} "
-                + $"DE={FormatOptional(report.DarkElixir)}"
-                + (damage is { } value ? $" damage={value}%" : string.Empty)
+                + $"loot G={VillageResources.FormatAmount(report.Gold)} E={VillageResources.FormatAmount(report.Elixir)} "
+                + $"DE={VillageResources.FormatAmount(report.DarkElixir)}"
+                + (report.Damage is { } value ? $" damage={value}%" : string.Empty)
         );
 
         if (report.BonusPercent <= 0)
@@ -239,9 +263,9 @@ internal static class EndBattleReport
 
         logger.Info(
             $"Bonus: {report.BonusPercent}% "
-                + $"G={FormatOptional(report.BonusGold)} "
-                + $"E={FormatOptional(report.BonusElixir)} "
-                + $"DE={FormatOptional(report.BonusDarkElixir)}"
+                + $"G={VillageResources.FormatAmount(report.BonusGold)} "
+                + $"E={VillageResources.FormatAmount(report.BonusElixir)} "
+                + $"DE={VillageResources.FormatAmount(report.BonusDarkElixir)}"
         );
     }
 
@@ -299,8 +323,4 @@ internal static class EndBattleReport
 
         return stars;
     }
-
-    private static string Format(long value) => value.ToString("N0", CultureInfo.InvariantCulture);
-
-    private static string FormatOptional(long? value) => value is { } number ? Format(number) : "-";
 }

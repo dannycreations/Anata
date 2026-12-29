@@ -109,6 +109,7 @@ internal sealed partial class HomeVillageWorkflow(BattleOptionsHandler battleOpt
             {
                 // Started mid-battle without scouting (EndBattleButton visible, NextButton absent):
                 // monitor only so a full script is not replayed onto an already-active attack.
+                ctx.MatchedBaseMode = null;
                 var monitorPhase = new AttackPhase(
                     AppConstants.Timeout3Ms,
                     AppConstants.Timeout6Ms
@@ -441,8 +442,14 @@ internal sealed partial class HomeVillageWorkflow(BattleOptionsHandler battleOpt
         monitor.LastTickMs = battleElapsedMs;
 
         var needsLootReads = ctx.Config.StopAtkNoLootEnable || ctx.Config.StopAtkNoResources;
-        var needsDamageRead =
-            ctx.Config.StopAtkPctHigherEnable || ctx.Config.StopAtkPctNoChangeEnable;
+
+        var damageText = Reader.ReadDamageText(frame, cancellationToken);
+        var damage = 0;
+        if (damageText.Length > 0)
+        {
+            damage = Reader.ParseDamage(damageText);
+            ctx.LastDamage = damage;
+        }
 
         var starExitReason =
             ctx.Config.StopAtkTwoStars && Vision.MatchPixels(frame, ScreenCatalog.BattleStar2)
@@ -455,10 +462,6 @@ internal sealed partial class HomeVillageWorkflow(BattleOptionsHandler battleOpt
             return RequestEarlyEnd(ctx, battle, $"Ending battle ({starExitReason})");
         }
 
-        var damageText = needsDamageRead
-            ? Reader.ReadDamageText(frame, cancellationToken)
-            : string.Empty;
-        var damage = needsDamageRead ? Reader.ParseDamage(damageText) : 0;
         if (ctx.Config.StopAtkPctHigherEnable && damage > ctx.Config.StopAtkPctHigherAmt)
         {
             return RequestEarlyEnd(
@@ -514,10 +517,6 @@ internal sealed partial class HomeVillageWorkflow(BattleOptionsHandler battleOpt
         {
             monitor.DamageText = damageText;
             monitor.Damage = damage;
-            if (damageText.Length > 0)
-            {
-                ctx.LastDamage = damage;
-            }
             (monitor.WaitMs, monitor.WaitReason) = SelectMonitorWaitWindow(
                 ctx,
                 monitor.DamageText,
@@ -580,7 +579,6 @@ internal sealed partial class HomeVillageWorkflow(BattleOptionsHandler battleOpt
         {
             monitor.DamageText = damageText;
             monitor.Damage = damage;
-            ctx.LastDamage = damage;
         }
 
         var lootReset = lootChanged && ctx.Config.StopAtkNoLootEnable;

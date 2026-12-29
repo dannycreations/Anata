@@ -107,18 +107,16 @@ internal sealed partial class HomeVillageWorkflow
     private sealed class WaitStepState(
         CsvWaitBreakConditions conditions,
         int durationMs,
-        bool needsDamage,
         bool needsFramePolling,
         long pausedBaselineMs
     )
     {
         public CsvWaitBreakConditions Conditions { get; } = conditions;
         public int DurationMs { get; } = durationMs;
-        public bool NeedsDamage { get; } = needsDamage;
         public bool NeedsFramePolling { get; } = needsFramePolling;
         public Stopwatch Timer { get; } = Stopwatch.StartNew();
         public long PausedBaselineMs { get; } = pausedBaselineMs;
-        public long CachedDamage { get; set; }
+        public int CachedDamage { get; set; }
         public long LastExpensiveCheckMs { get; set; } = -AppConstants.Delay3Ms;
     }
 
@@ -403,23 +401,20 @@ internal sealed partial class HomeVillageWorkflow
             return null;
         }
 
-        var needsDamage =
+        var needsFramePolling =
             conditions.BreakOnTownHall
             || conditions.BreakOnTownHallAndSiege
             || conditions.BreakOnFiftyPercent
-            || ctx.Config.StopAtkPctHigherEnable;
-        var needsFramePolling =
-            needsDamage
             || conditions.BreakOnSiege
             || conditions.BreakOnQueenAndKingActivation
             || conditions.HeroActivationMask != 0
+            || ctx.Config.StopAtkPctHigherEnable
             || ctx.Config.StopAtkNoResources
             || ctx.Config.StopAtkOneStar
             || ctx.Config.StopAtkTwoStars;
         return new WaitStepState(
             conditions,
             waitDurationMs,
-            needsDamage,
             needsFramePolling,
             battle.BattleOptions.PausedMs
         );
@@ -491,6 +486,16 @@ internal sealed partial class HomeVillageWorkflow
             return 0;
         }
 
+        var rawDamageText = expensiveDue
+            ? Reader.ReadDamageText(waitFrame, cancellationToken)
+            : null;
+        if (!string.IsNullOrEmpty(rawDamageText))
+        {
+            wait.CachedDamage = Reader.ParseDamage(rawDamageText);
+            ctx.LastDamage = wait.CachedDamage;
+        }
+        var damage = wait.CachedDamage;
+
         bool? battleStar1Cache = null;
         bool? battleStar2Cache = null;
         bool HasOneStar() =>
@@ -506,16 +511,6 @@ internal sealed partial class HomeVillageWorkflow
         {
             return RequestEarlyEnd(ctx, battle, $"Stopping deployment ({starStopReason})");
         }
-
-        var rawDamageText =
-            wait.NeedsDamage && expensiveDue
-                ? Reader.ReadDamageText(waitFrame, cancellationToken)
-                : null;
-        if (!string.IsNullOrEmpty(rawDamageText))
-        {
-            wait.CachedDamage = Reader.ParseDamage(rawDamageText);
-        }
-        var damage = wait.CachedDamage;
 
         if (ctx.Config.StopAtkPctHigherEnable && damage > ctx.Config.StopAtkPctHigherAmt)
         {

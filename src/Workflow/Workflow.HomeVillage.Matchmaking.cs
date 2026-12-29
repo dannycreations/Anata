@@ -280,6 +280,7 @@ internal sealed partial class HomeVillageWorkflow
             var baseLabel = matchLiveBase ? "Live Base" : "Dead Base";
             ctx.Logger.Info($"Matched {baseLabel} #{_searchCount}");
             ctx.Logger.Debug($"G={gold} E={elixir} DE={dark}{collectorNote}");
+            ctx.MatchedBaseMode = matchLiveBase ? MatchMode.LiveBase : MatchMode.DeadBase;
             _baseAccepted = true;
             ResetMatchmakingWait();
             return 0;

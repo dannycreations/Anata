@@ -5,6 +5,13 @@ using Anata.Workflow;
 
 namespace Anata.Gui.Profile;
 
+internal sealed record AttackLogEntry(
+    int Index,
+    DateTime Timestamp,
+    MatchMode? BaseMode,
+    EndBattleResult Report
+);
+
 internal enum ProfileStatus
 {
     Stopped,
@@ -17,9 +24,12 @@ internal enum ProfileStatus
 internal sealed class ProfileSession(string name, string directory) : IDisposable
 {
     private const int MaxBufferedLines = 2000;
+    private const int MaxBufferedAttacks = 200;
 
     private readonly Lock _gate = new();
     private readonly Queue<string> _lines = [];
+    private readonly Queue<AttackLogEntry> _attacks = [];
+    private int _attackSequence;
     private CancellationTokenSource? _cancellation;
     private AppState? _appState;
     private string _directory = directory;
@@ -99,6 +109,8 @@ internal sealed class ProfileSession(string name, string directory) : IDisposabl
     public event Action<ProfileSession>? CycleReturnedHome;
 
     public event Action<ProfileSession>? ResourcesUpdated;
+
+    public event Action<ProfileSession, AttackLogEntry>? AttackLogged;
 
     public bool Start(AppConfig config, string profileDirectory, string adbPath, string adbSerial)
     {
@@ -228,6 +240,30 @@ internal sealed class ProfileSession(string name, string directory) : IDisposabl
         }
     }
 
+    public void AddAttack(MatchMode? baseMode, EndBattleResult report)
+    {
+        ArgumentNullException.ThrowIfNull(report);
+        AttackLogEntry entry;
+        lock (_gate)
+        {
+            entry = new AttackLogEntry(++_attackSequence, DateTime.Now, baseMode, report);
+            _attacks.Enqueue(entry);
+            while (_attacks.Count > MaxBufferedAttacks)
+            {
+                _attacks.Dequeue();
+            }
+        }
+
+        try
+        {
+            AttackLogged?.Invoke(this, entry);
+        }
+        catch (Exception ex) when (ex is InvalidOperationException or ObjectDisposedException)
+        {
+            // UI teardown must never fault a bot run.
+        }
+    }
+
     public void ClearLines()
     {
         lock (_gate)
@@ -253,6 +289,14 @@ internal sealed class ProfileSession(string name, string directory) : IDisposabl
         lock (_gate)
         {
             return [.. _lines];
+        }
+    }
+
+    public IReadOnlyList<AttackLogEntry> SnapshotAttacks()
+    {
+        lock (_gate)
+        {
+            return [.. _attacks];
         }
     }
 
@@ -324,7 +368,8 @@ internal sealed class ProfileSession(string name, string directory) : IDisposabl
                     adbPathOverride: adbPath,
                     serialOverride: adbSerial,
                     onCycleReturnedHome: RaiseCycleReturnedHome,
-                    onVillageResourcesUpdated: UpdateResources
+                    onVillageResourcesUpdated: UpdateResources,
+                    onAttackLogged: AddAttack
                 )
                 .ConfigureAwait(false);
         }

@@ -172,6 +172,7 @@ internal sealed class VillageHandler(ElixirCartHandler elixirCart)
             completeCycle = ctx.PendingReturnHomeConfirm || ctx.BattleEntered;
             ctx.PendingReturnHomeConfirm = false;
             ctx.BattleEntered = false;
+            ctx.MatchedBaseMode = null;
             ctx.SurrenderRequested = false;
             ctx.AwaitingMainScreenAfterEndBattle = false;
             engine.ResetCycleState();

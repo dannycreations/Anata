@@ -13,11 +13,20 @@ internal sealed class LogView : TabPage
     private readonly LogController _controller;
     private readonly ComboBox _filterBox;
     private readonly TextBox _logBox;
+    private readonly TextBox _attackLogBox;
+    private int _attackLogWidth;
+    private bool _attackLogResizePending;
 
     public LogView(Func<string?> getSelectedProfile)
         : base("Log")
     {
-        _controller = new LogController(getSelectedProfile, AppendToView, SetLinesView, ClearView);
+        _controller = new LogController(
+            getSelectedProfile,
+            AppendToView,
+            SetLinesView,
+            ClearView,
+            RefreshAttackLog
+        );
         BackColor = ClassicTheme.Face;
 
         var toolbar = new Panel
@@ -96,14 +105,21 @@ internal sealed class LogView : TabPage
         toolbarLayout.Controls.Add(_filterBox, 4, 0);
         toolbar.Controls.Add(toolbarLayout);
 
-        var logHost = new Panel
+        var logHost = new TableLayoutPanel
         {
             Dock = DockStyle.Fill,
+            ColumnCount = 1,
+            RowCount = 2,
             BackColor = ClassicTheme.Face,
             Padding = new Padding(8),
         };
+        logHost.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
+        logHost.RowStyles.Add(new RowStyle(SizeType.Percent, 70));
+        logHost.RowStyles.Add(new RowStyle(SizeType.Percent, 30));
+
         _logBox = ClassicTheme.MakeLogBox();
         _logBox.Dock = DockStyle.Fill;
+        _logBox.Margin = new Padding(0, 0, 0, 6);
         _logBox.HandleCreated += (_, _) =>
         {
             if (_logBox.TextLength > 0)
@@ -117,7 +133,15 @@ internal sealed class LogView : TabPage
                 });
             }
         };
-        logHost.Controls.Add(_logBox);
+
+        _attackLogBox = ClassicTheme.MakeLogBox();
+        _attackLogBox.Dock = DockStyle.Fill;
+        _attackLogBox.Margin = Padding.Empty;
+        _attackLogBox.ClientSizeChanged += (_, _) => ScheduleAttackLogRefresh();
+        _attackLogBox.HandleCreated += (_, _) => ScheduleAttackLogRefresh();
+
+        logHost.Controls.Add(_logBox, 0, 0);
+        logHost.Controls.Add(_attackLogBox, 0, 1);
 
         // Add Fill before Top so WinForms docks the toolbar first.
         Controls.Add(logHost);
@@ -149,6 +173,57 @@ internal sealed class LogView : TabPage
                 ? string.Join(Environment.NewLine, lines) + Environment.NewLine
                 : string.Empty;
         ClassicTheme.SetLogText(_logBox, text, scrollToBottom: lines.Count > 0);
+    }
+
+    private void ScheduleAttackLogRefresh()
+    {
+        if (_attackLogResizePending || _attackLogBox.IsDisposed || !_attackLogBox.IsHandleCreated)
+        {
+            return;
+        }
+
+        _attackLogResizePending = true;
+        // Defer past WM_WINDOWPOSCHANGED so the Win32 EDIT control has processed
+        // WM_SIZE and updated its EM_GETRECT formatting rectangle before measuring.
+        _attackLogBox.BeginInvoke(() =>
+        {
+            _attackLogResizePending = false;
+            if (
+                _attackLogBox.IsDisposed
+                || !_attackLogBox.IsHandleCreated
+                || _attackLogBox.ClientSize.Width <= 0
+            )
+            {
+                return;
+            }
+
+            if (GetAttackLogWidth(_attackLogBox) != _attackLogWidth)
+            {
+                RefreshAttackLog();
+            }
+        });
+    }
+
+    private void RefreshAttackLog() => ClassicTheme.RunOnUiThread(this, () =>
+        {
+            if (_attackLogBox.IsDisposed)
+            {
+                return;
+            }
+
+            var entries = _controller.SnapshotAttacks();
+            _attackLogWidth = GetAttackLogWidth(_attackLogBox);
+            ClassicTheme.SetLogText(
+                _attackLogBox,
+                AttackLogFormatter.Format(entries, _attackLogWidth),
+                scrollToBottom: entries.Count > 0
+            );
+        });
+
+    private static int GetAttackLogWidth(TextBox box)
+    {
+        var width = ClassicTheme.GetEditCharCapacity(box);
+        return width > 0 ? width : AttackLogFormatter.MinWidth;
     }
 
     private void ClearView() => ClassicTheme.RunOnUiThread(this, _logBox.Clear);

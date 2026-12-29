@@ -29,7 +29,7 @@ public sealed class ScreenReaderTests
                 fixture + ".png"
             )
         );
-        var frame = EmbedAt(crop, ScreenCatalog.BattleDamage);
+        var frame = EmbedAt(crop, ScreenCatalog.BattlePercent);
 
         var text = Reader.ReadDamageText(frame);
 
@@ -346,6 +346,7 @@ public sealed class ScreenReaderTests
         Assert.Equal(94, report.BonusPercent);
         Assert.Equal(282000, report.BonusGold);
         Assert.Equal(282000, report.BonusElixir);
+        Assert.Null(report.Damage);
     }
 
     [Fact]

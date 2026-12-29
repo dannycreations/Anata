@@ -10,13 +10,16 @@ internal static class ClassicTheme
     private const uint SifPage = 0x0002;
     private const uint SifPos = 0x0004;
     private const int WmSetRedraw = 0x000B;
+    private const int WmGetFont = 0x0031;
     private const int WmVScroll = 0x0115;
     private const int SbBottom = 7;
     private const int EmGetSel = 0x00B0;
     private const int EmSetSel = 0x00B1;
+    private const int EmGetRect = 0x00B2;
     private const int EmLineScroll = 0x00B6;
     private const int EmReplaceSel = 0x00C2;
     private const int EmGetFirstVisibleLine = 0x00CE;
+    private const int EmGetMargins = 0x00D4;
     private const uint RdwInvalidate = 0x0001;
     private const uint RdwErase = 0x0004;
     private const uint RdwUpdateNow = 0x0100;
@@ -34,6 +37,22 @@ internal static class ClassicTheme
         public int TrackPos;
     }
 
+    [StructLayout(LayoutKind.Sequential)]
+    private struct NativeRect
+    {
+        public int Left;
+        public int Top;
+        public int Right;
+        public int Bottom;
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct NativeSize
+    {
+        public int Width;
+        public int Height;
+    }
+
     [DllImport("user32.dll", CharSet = CharSet.Unicode)]
     private static extern IntPtr SendMessage(IntPtr hWnd, int msg, IntPtr wParam, IntPtr lParam);
 
@@ -42,6 +61,32 @@ internal static class ClassicTheme
 
     [DllImport("user32.dll", CharSet = CharSet.Unicode)]
     private static extern IntPtr SendMessage(IntPtr hWnd, int msg, out int wParam, out int lParam);
+
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)]
+    private static extern IntPtr SendMessage(
+        IntPtr hWnd,
+        int msg,
+        IntPtr wParam,
+        out NativeRect lParam
+    );
+
+    [DllImport("user32.dll")]
+    private static extern IntPtr GetDC(IntPtr hWnd);
+
+    [DllImport("user32.dll")]
+    private static extern int ReleaseDC(IntPtr hWnd, IntPtr hDC);
+
+    [DllImport("gdi32.dll")]
+    private static extern IntPtr SelectObject(IntPtr hdc, IntPtr hgdiobj);
+
+    [DllImport("gdi32.dll", CharSet = CharSet.Unicode)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool GetTextExtentPoint32W(
+        IntPtr hdc,
+        string lpString,
+        int c,
+        out NativeSize psizl
+    );
 
     [DllImport("user32.dll")]
     [return: MarshalAs(UnmanagedType.Bool)]
@@ -210,6 +255,67 @@ internal static class ClassicTheme
         }
 
         action();
+    }
+
+    public static int GetEditCharCapacity(TextBox box)
+    {
+        if (!box.IsHandleCreated)
+        {
+            return 0;
+        }
+
+        var handle = box.Handle;
+        SendMessage(handle, EmGetRect, IntPtr.Zero, out var formatRect);
+        var margins = SendMessage(handle, EmGetMargins, IntPtr.Zero, IntPtr.Zero).ToInt64();
+        var leftMargin = (int)(margins & 0xFFFF);
+        var rightMargin = (int)((margins >> 16) & 0xFFFF);
+        var rectWidth =
+            formatRect.Right > formatRect.Left
+                ? formatRect.Right - formatRect.Left
+                : box.ClientSize.Width;
+        var contentWidth = Math.Min(rectWidth, box.ClientSize.Width - leftMargin - rightMargin);
+        if (contentWidth <= 0)
+        {
+            return 0;
+        }
+
+        var hdc = GetDC(handle);
+        if (hdc == IntPtr.Zero)
+        {
+            return 0;
+        }
+
+        try
+        {
+            var hFont = SendMessage(handle, WmGetFont, IntPtr.Zero, IntPtr.Zero);
+            var oldFont = hFont != IntPtr.Zero ? SelectObject(hdc, hFont) : IntPtr.Zero;
+            try
+            {
+                const string sample = "=";
+                if (
+                    !GetTextExtentPoint32W(hdc, sample, sample.Length, out var extent)
+                    || extent.Width <= 0
+                )
+                {
+                    return 0;
+                }
+
+                // Leave a small cushion so Win32 EDIT keeps the horizontal scrollbar disabled.
+                var usableWidth = Math.Max(0, contentWidth - 4);
+                return usableWidth / extent.Width;
+            }
+            finally
+            {
+                if (oldFont != IntPtr.Zero)
+                {
+                    SelectObject(hdc, oldFont);
+                }
+            }
+        }
+        finally
+        {
+            _ = ReleaseDC(handle, hdc);
+        }
     }
 
     public static bool IsScrolledToBottom(TextBox box, int marginLines)

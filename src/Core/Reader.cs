@@ -217,7 +217,7 @@ internal sealed class Reader
     ) =>
         Default.Read(
             frame,
-            ScreenCatalog.BattleDamage,
+            ScreenCatalog.BattlePercent,
             digitsOnly: true,
             cancellationToken: cancellationToken
         );

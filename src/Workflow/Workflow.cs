@@ -109,7 +109,8 @@ internal sealed class WorkflowContext(
     bool builderBase,
     bool runOnce,
     Action? onCycleReturnedHome = null,
-    Action<VillageResources>? onVillageResourcesUpdated = null
+    Action<VillageResources>? onVillageResourcesUpdated = null,
+    Action<MatchMode?, EndBattleResult>? onAttackLogged = null
 )
 {
     private string? _zoomScriptContent;
@@ -128,7 +129,8 @@ internal sealed class WorkflowContext(
     public bool TargetBuilderBase { get; set; } = builderBase;
     public ImageFrame Frame { get; set; } = null!;
     public bool BattleEntered { get; set; }
-    public long? LastDamage { get; set; }
+    public int? LastDamage { get; set; }
+    public MatchMode? MatchedBaseMode { get; set; }
     public bool SurrenderRequested { get; set; }
     public bool PendingReturnHomeConfirm { get; set; }
     public bool AwaitingMainScreenAfterEndBattle { get; set; }
@@ -342,6 +344,12 @@ internal sealed class WorkflowContext(
         onVillageResourcesUpdated?.Invoke(resources);
     }
 
+    public void RecordAttack(EndBattleResult report)
+    {
+        ArgumentNullException.ThrowIfNull(report);
+        onAttackLogged?.Invoke(MatchedBaseMode, report);
+    }
+
     public void CompleteCycle(bool returnedHome)
     {
         CompletedCycles++;
@@ -461,6 +469,8 @@ internal sealed class WorkflowEngine(
         }
 
         ctx.BattleEntered = false;
+        ctx.LastDamage = null;
+        ctx.MatchedBaseMode = null;
         ctx.SurrenderRequested = false;
         ctx.PendingReturnHomeConfirm = false;
         ctx.AwaitingMainScreenAfterEndBattle = false;
