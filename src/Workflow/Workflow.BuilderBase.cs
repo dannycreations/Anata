@@ -212,45 +212,32 @@ internal sealed partial class BuilderBaseWorkflow
 
         if (!stage.ZoomedOut)
         {
-            await ctx.ZoomOutAsync(cancellationToken).ConfigureAwait(false);
+            var zoomedFrame = await ctx.ZoomOutAsync(cancellationToken).ConfigureAwait(false);
             stage.ZoomedOut = true;
-            await ctx.RestartIfTimedOutAsync(
-                    stage.Phase,
-                    $"Builder Base stage {currentStageNumber}",
-                    cancellationToken
-                )
-                .ConfigureAwait(false);
+            if (
+                !await ctx.RestartIfTimedOutAsync(
+                        stage.Phase,
+                        $"Builder Base stage {currentStageNumber}",
+                        cancellationToken
+                    )
+                    .ConfigureAwait(false)
+                && !ctx.State.ShouldStop(cancellationToken)
+                && zoomedFrame is not null
+            )
+            {
+                TryMatchScenery(ctx, stage, zoomedFrame, cancellationToken);
+            }
             return 0;
         }
 
         if (stage.Scenery is null)
         {
-            var scenerySpecs =
-                !stage.IsSecondStage && !_enteredViaMatchmaking
-                    ? ScreenCatalog.BBScenerySpecs
-                    : ScreenCatalog.BBScenerySpecsForStage(stage.IsSecondStage);
-            var sceneryMatch = ctx.Vision.SearchBest(scenerySpecs, ctx.Frame, cancellationToken);
-            if (
-                sceneryMatch is not null
-                && GeometryByTemplateKey.TryGetValue(sceneryMatch.Key, out var matchedScenery)
-            )
+            if (TryMatchScenery(ctx, stage, ctx.Frame, cancellationToken))
             {
-                if (!stage.IsSecondStage && Stage2TemplateKeys.Contains(sceneryMatch.Key))
-                {
-                    stage.IsSecondStage = true;
-                    currentStageNumber = 2;
-                }
-
-                stage.Scenery = matchedScenery;
-                ctx.Logger.Info(
-                    $"Detected stage {currentStageNumber} scenery: {matchedScenery.TemplateKey}"
-                );
-                ctx.Logger.Debug(
-                    $"center=({sceneryMatch.Center.X},{sceneryMatch.Center.Y}) score={sceneryMatch.Score:0.00} bounds={sceneryMatch.Bounds.X},{sceneryMatch.Bounds.Y},{sceneryMatch.Bounds.Width}x{sceneryMatch.Bounds.Height}"
-                );
                 return 0;
             }
 
+            var scenerySpecs = GetScenerySpecs(stage);
             stage.SceneryTimer ??= Stopwatch.StartNew();
             var sceneryTimer = stage.SceneryTimer;
             if (sceneryTimer.ElapsedMilliseconds >= AppConstants.Timeout4Ms)
@@ -381,5 +368,40 @@ internal sealed partial class BuilderBaseWorkflow
             )
             .ConfigureAwait(false);
         return AppConstants.DelayMs;
+    }
+
+    private TemplateSpec[] GetScenerySpecs(StageState stage) =>
+        !stage.IsSecondStage && !_enteredViaMatchmaking
+            ? ScreenCatalog.BBScenerySpecs
+            : ScreenCatalog.BBScenerySpecsForStage(stage.IsSecondStage);
+
+    private bool TryMatchScenery(
+        WorkflowContext ctx,
+        StageState stage,
+        ImageFrame frame,
+        CancellationToken cancellationToken
+    )
+    {
+        var sceneryMatch = ctx.Vision.SearchBest(GetScenerySpecs(stage), frame, cancellationToken);
+        if (
+            sceneryMatch is null
+            || !GeometryByTemplateKey.TryGetValue(sceneryMatch.Key, out var matchedScenery)
+        )
+        {
+            return false;
+        }
+
+        if (!stage.IsSecondStage && Stage2TemplateKeys.Contains(sceneryMatch.Key))
+        {
+            stage.IsSecondStage = true;
+        }
+
+        stage.Scenery = matchedScenery;
+        var stageNumber = stage.IsSecondStage ? 2 : 1;
+        ctx.Logger.Info($"Detected stage {stageNumber} scenery: {matchedScenery.TemplateKey}");
+        ctx.Logger.Debug(
+            $"center=({sceneryMatch.Center.X},{sceneryMatch.Center.Y}) score={sceneryMatch.Score:0.00} bounds={sceneryMatch.Bounds.X},{sceneryMatch.Bounds.Y},{sceneryMatch.Bounds.Width}x{sceneryMatch.Bounds.Height}"
+        );
+        return true;
     }
 }

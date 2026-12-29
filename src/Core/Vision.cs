@@ -94,9 +94,6 @@ internal sealed class Vision : IDisposable
     private readonly Dictionary<string, TemplateVariant> _variantByKey = new(
         StringComparer.OrdinalIgnoreCase
     );
-    private readonly Dictionary<string, List<TemplateVariant>> _variantsByBaseName = new(
-        StringComparer.OrdinalIgnoreCase
-    );
     private readonly Dictionary<string, TemplateVariant[]> _resolvedByKey = new(
         StringComparer.OrdinalIgnoreCase
     );
@@ -263,7 +260,6 @@ internal sealed class Vision : IDisposable
         }
 
         _variantByKey.Clear();
-        _variantsByBaseName.Clear();
         _resolvedByKey.Clear();
         _templatesByPrefix.Clear();
         _warnedMissingTemplates.Clear();
@@ -664,12 +660,12 @@ internal sealed class Vision : IDisposable
         return variants.Length > 0;
     }
 
-    private static (string BaseName, double? MinScore) ParseTemplateName(string name)
+    private static double? ParseTemplateMinScore(string name)
     {
         var lastSep = name.LastIndexOf('_');
         if (lastSep <= 0)
         {
-            return (name, null);
+            return null;
         }
 
         var last = name.AsSpan(lastSep + 1);
@@ -678,29 +674,11 @@ internal sealed class Vision : IDisposable
             && int.TryParse(last, NumberStyles.None, CultureInfo.InvariantCulture, out var score)
         )
         {
-            var before = name[..lastSep];
-            var prevSep = before.LastIndexOf('_');
-            if (prevSep > 0)
-            {
-                var scale = before.AsSpan(prevSep + 1);
-                if (scale is "0" or "50" or "100")
-                {
-                    return (before[..prevSep], ScoreThreshold(score));
-                }
-            }
-
-            return (before, ScoreThreshold(score));
+            return Math.Min(0.90, score / 100.0 - 0.04);
         }
 
-        if (last.Length == 1 && char.IsAsciiDigit(last[0]))
-        {
-            return (name[..lastSep], null);
-        }
-
-        return (name, null);
+        return null;
     }
-
-    private static double ScoreThreshold(int score) => Math.Min(0.90, score / 100.0 - 0.04);
 
     private TemplateVariant[] ResolveKey(string key)
     {
@@ -719,18 +697,12 @@ internal sealed class Vision : IDisposable
         }
 
         List<TemplateVariant> resolved = [];
-        if (_variantsByBaseName.TryGetValue(key, out var byBaseName))
-        {
-            resolved.AddRange(byBaseName);
-        }
-
         var suffixPrefix = key + "_";
         foreach (var variant in _variantByKey.Values)
         {
             if (
                 variant.Key.StartsWith(suffixPrefix, StringComparison.OrdinalIgnoreCase)
                 && IsNumericSuffix(variant.Key.AsSpan(suffixPrefix.Length))
-                && !resolved.Contains(variant)
             )
             {
                 resolved.Add(variant);
@@ -1145,20 +1117,14 @@ internal sealed class Vision : IDisposable
                 continue;
             }
 
-            var (baseName, minScore) = ParseTemplateName(key);
+            var minScore = ParseTemplateMinScore(key);
             var variant = new TemplateVariant(key, template, minScore);
             _variantByKey[key] = variant;
-            if (!_variantsByBaseName.TryGetValue(baseName, out var siblings))
-            {
-                siblings = [];
-                _variantsByBaseName[baseName] = siblings;
-            }
-            siblings.Add(variant);
             loadedCount++;
         }
 
         _logger?.Debug(
-            $"Loaded templates count={loadedCount} skipped={skippedEmpty} baseGroups={_variantsByBaseName.Count} dir='{directory}'"
+            $"Loaded templates count={loadedCount} skipped={skippedEmpty} dir='{directory}'"
         );
     }
 

@@ -160,25 +160,24 @@ internal static class EndBattleReport
         while (true)
         {
             frame ??= await capture(cancellationToken).ConfigureAwait(false);
-            if (
-                settleDelay > TimeSpan.Zero
-                && !bonusSettlePending
-                && TryReadCore(frame, out _, out _, out var stars)
-                && stars >= 1
-                && Reader.ReadBonusPercent(frame, ScreenCatalog.EndBattleBonusPercent) > 0
-            )
+            if (TryReadCore(frame, out var gold, out var elixir, out var stars))
             {
-                bonusSettlePending = true;
-                await Vision
-                    .DelayAsync((int)settleDelay.TotalMilliseconds, cancellationToken)
-                    .ConfigureAwait(false);
-                frame = await capture(cancellationToken).ConfigureAwait(false);
-                continue;
-            }
+                // Bonus loot is only presented on reports with at least one star.
+                var bonusPercent =
+                    stars >= 1
+                        ? Reader.ReadBonusPercent(frame, ScreenCatalog.EndBattleBonusPercent)
+                        : 0L;
+                if (settleDelay > TimeSpan.Zero && !bonusSettlePending && bonusPercent > 0)
+                {
+                    bonusSettlePending = true;
+                    await Vision
+                        .DelayAsync((int)settleDelay.TotalMilliseconds, cancellationToken)
+                        .ConfigureAwait(false);
+                    frame = await capture(cancellationToken).ConfigureAwait(false);
+                    continue;
+                }
 
-            if (TryRead(frame, out var report))
-            {
-                return report;
+                return CompleteReport(frame, gold, elixir, stars, bonusPercent);
             }
 
             if (timer.Elapsed >= limit)
@@ -199,42 +198,50 @@ internal static class EndBattleReport
             return false;
         }
 
+        // Bonus loot is only presented on reports with at least one star.
+        var bonusPercent =
+            stars >= 1 ? Reader.ReadBonusPercent(frame, ScreenCatalog.EndBattleBonusPercent) : 0L;
+        report = CompleteReport(frame, gold, elixir, stars, bonusPercent);
+        return true;
+    }
+
+    private static EndBattleResult CompleteReport(
+        ImageFrame frame,
+        long gold,
+        long elixir,
+        int stars,
+        long bonusPercent
+    )
+    {
         var darkElixir = ReadOptionalLoot(frame);
-        var bonusPercent = 0L;
         long? bonusGold = null;
         long? bonusElixir = null;
         long? bonusDarkElixir = null;
 
-        if (stars >= 1)
+        if (bonusPercent > 0)
         {
-            // Bonus loot is only presented on reports with at least one star.
-            bonusPercent = Reader.ReadBonusPercent(frame, ScreenCatalog.EndBattleBonusPercent);
-
-            if (bonusPercent > 0)
+            var readBonusGold = Reader.ReadLoot(frame, ScreenCatalog.EndBattleBonusGold);
+            var readBonusElixir = Reader.ReadLoot(frame, ScreenCatalog.EndBattleBonusElixir);
+            if (readBonusGold.Valid && readBonusElixir.Valid)
             {
-                var readBonusGold = Reader.ReadLoot(frame, ScreenCatalog.EndBattleBonusGold);
-                var readBonusElixir = Reader.ReadLoot(frame, ScreenCatalog.EndBattleBonusElixir);
-                if (readBonusGold.Valid && readBonusElixir.Valid)
-                {
-                    bonusGold = readBonusGold.Value;
-                    bonusElixir = readBonusElixir.Value;
+                bonusGold = readBonusGold.Value;
+                bonusElixir = readBonusElixir.Value;
 
-                    if (Vision.MatchPixels(frame, ScreenCatalog.EndBattleBonusHasDarkElixir))
+                if (Vision.MatchPixels(frame, ScreenCatalog.EndBattleBonusHasDarkElixir))
+                {
+                    var readBonusDark = Reader.ReadLoot(
+                        frame,
+                        ScreenCatalog.EndBattleBonusDarkElixir
+                    );
+                    if (readBonusDark.Valid)
                     {
-                        var readBonusDark = Reader.ReadLoot(
-                            frame,
-                            ScreenCatalog.EndBattleBonusDarkElixir
-                        );
-                        if (readBonusDark.Valid)
-                        {
-                            bonusDarkElixir = readBonusDark.Value;
-                        }
+                        bonusDarkElixir = readBonusDark.Value;
                     }
                 }
             }
         }
 
-        report = new EndBattleResult(
+        return new EndBattleResult(
             gold,
             elixir,
             darkElixir,
@@ -244,7 +251,6 @@ internal static class EndBattleReport
             bonusElixir,
             bonusDarkElixir
         );
-        return true;
     }
 
     public static void Log(Logger logger, EndBattleResult report)

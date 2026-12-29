@@ -318,17 +318,6 @@ internal sealed class ProfileSession(string name, string directory) : IDisposabl
         }
     }
 
-    public DateTime? StartedAt
-    {
-        get
-        {
-            lock (_gate)
-            {
-                return _startedAt;
-            }
-        }
-    }
-
     public VillageResources? Resources
     {
         get
