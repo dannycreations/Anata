@@ -180,7 +180,7 @@ internal sealed class WorkflowContext(
                 .ConfigureAwait(false);
             if (!performed)
             {
-                Logger.Debug($"Aborted during initial gesture {simple}/2");
+                Logger.Debug($"Zoom-out aborted during initial gesture {simple}/2");
                 return null;
             }
 
@@ -223,7 +223,7 @@ internal sealed class WorkflowContext(
             if (!performed)
             {
                 Logger.Debug(
-                    $"Aborted during verification gesture #{verificationGestures} elapsed={zoomTimer.Elapsed.TotalSeconds:0.0}s"
+                    $"Zoom-out aborted during verification gesture={verificationGestures} elapsed={zoomTimer.Elapsed.TotalSeconds:0.0}s"
                 );
                 return null;
             }
@@ -239,7 +239,7 @@ internal sealed class WorkflowContext(
             if (diff.Samples > 0 && diff.MeanDiff <= DiffThreshold)
             {
                 Logger.Debug(
-                    $"Zoom-out settled gestures={verificationGestures} elapsed={zoomTimer.Elapsed.TotalSeconds:0.0}s meanDiff={diff.MeanDiff:0.00} threshold={DiffThreshold:0.00} samples={diff.Samples}"
+                    $"Zoom-out settled mode=meanDiff gestures={verificationGestures} elapsed={zoomTimer.Elapsed.TotalSeconds:0.0}s meanDiff={diff.MeanDiff:0.00} threshold={DiffThreshold:0.00} samples={diff.Samples}"
                 );
                 return after;
             }
@@ -250,7 +250,7 @@ internal sealed class WorkflowContext(
                 if (stableEdgeStreak >= StableStreakRequired)
                 {
                     Logger.Debug(
-                        $"Zoom-out settled (edge-stable) gestures={verificationGestures} elapsed={zoomTimer.Elapsed.TotalSeconds:0.0}s meanDiff={diff.MeanDiff:0.00} edgeMedian={diff.EdgeMedianDiff} edgeSamples={diff.EdgeSamples} streak={stableEdgeStreak}"
+                        $"Zoom-out settled mode=edgeStable gestures={verificationGestures} elapsed={zoomTimer.Elapsed.TotalSeconds:0.0}s meanDiff={diff.MeanDiff:0.00} edgeMedian={diff.EdgeMedianDiff} edgeSamples={diff.EdgeSamples} streak={stableEdgeStreak}"
                     );
                     return after;
                 }
@@ -287,8 +287,9 @@ internal sealed class WorkflowContext(
 
                 if (double.IsNaN(idleDiff.MeanDiff))
                 {
-                    Logger.Warn(
-                        $"Frame size changed during zoom-out idle check before={after.Width}x{after.Height} after={idleFrame.Width}x{idleFrame.Height}"
+                    Logger.Warn("Frame size changed during zoom-out idle check");
+                    Logger.Debug(
+                        $"before={after.Width}x{after.Height} after={idleFrame.Width}x{idleFrame.Height}"
                     );
                     idleMatchedStreak = 0;
                     lastIdleMean = null;
@@ -313,7 +314,7 @@ internal sealed class WorkflowContext(
                         if (idleMatchedStreak >= StableStreakRequired)
                         {
                             Logger.Debug(
-                                $"Zoom-out settled (animation-adjusted) gestures={verificationGestures} elapsed={zoomTimer.Elapsed.TotalSeconds:0.0}s meanDiff={diff.MeanDiff:0.00} idleMean={idleDiff.MeanDiff:0.00} edgeMedian={diff.EdgeMedianDiff} idleEdgeMedian={idleDiff.EdgeMedianDiff} streak={idleMatchedStreak}"
+                                $"Zoom-out settled mode=animationAdjusted gestures={verificationGestures} elapsed={zoomTimer.Elapsed.TotalSeconds:0.0}s meanDiff={diff.MeanDiff:0.00} idleMean={idleDiff.MeanDiff:0.00} edgeMedian={diff.EdgeMedianDiff} idleEdgeMedian={idleDiff.EdgeMedianDiff} streak={idleMatchedStreak}"
                             );
                             return idleFrame;
                         }
@@ -332,8 +333,9 @@ internal sealed class WorkflowContext(
             }
         }
 
-        Logger.Warn(
-            $"Zoom-out did not stabilize within {timeoutMs / 1000}s gestures={verificationGestures} lastMeanDiff={lastMeanDiff:0.00} threshold={DiffThreshold:0.00}; continuing"
+        Logger.Warn("Zoom-out did not stabilize in time; continuing");
+        Logger.Debug(
+            $"limit={timeoutMs / 1000}s gestures={verificationGestures} lastMeanDiff={lastMeanDiff:0.00} threshold={DiffThreshold:0.00}"
         );
         return null;
     }
@@ -355,14 +357,14 @@ internal sealed class WorkflowContext(
             );
             if (!File.Exists(scriptPath))
             {
-                WarnZoomOnce($"Zoom script missing path='{scriptPath}'; skipping zoom-out");
+                WarnZoomOnce("Zoom script missing; skipping zoom-out", $"path='{scriptPath}'");
                 return (false, default, null);
             }
 
             var content = File.ReadAllText(scriptPath);
             if (string.IsNullOrWhiteSpace(content))
             {
-                WarnZoomOnce($"Zoom script empty path='{scriptPath}'; skipping zoom-out");
+                WarnZoomOnce("Zoom script is empty; skipping zoom-out", $"path='{scriptPath}'");
                 return (false, default, null);
             }
 
@@ -394,14 +396,15 @@ internal sealed class WorkflowContext(
         var diff = FrameDiff(before, after);
         if (double.IsNaN(diff.MeanDiff))
         {
-            Logger.Warn(
-                $"Frame size changed during zoom-out before={before.Width}x{before.Height} after={after.Width}x{after.Height}"
+            Logger.Warn("Frame size changed during zoom-out");
+            Logger.Debug(
+                $"before={before.Width}x{before.Height} after={after.Width}x{after.Height}"
             );
         }
         return (true, diff, after);
     }
 
-    private void WarnZoomOnce(string message)
+    private void WarnZoomOnce(string message, string? detail = null)
     {
         if (_warnedZoomUnavailable)
         {
@@ -410,6 +413,10 @@ internal sealed class WorkflowContext(
 
         _warnedZoomUnavailable = true;
         Logger.Warn(message);
+        if (detail is not null)
+        {
+            Logger.Debug(detail);
+        }
     }
 
     private static FrameDiffResult FrameDiff(ImageFrame before, ImageFrame after)
@@ -556,7 +563,7 @@ internal sealed class WorkflowContext(
 
     public async Task RestartGameAsync(string reason, CancellationToken cancellationToken)
     {
-        Logger.Warn($"Restarting game: {reason}");
+        Logger.Warn(reason);
         Logger.Info("Restarting the game");
         await Device.StopGameAsync(cancellationToken).ConfigureAwait(false);
         await Vision.DelayAsync(AppConstants.Delay3Ms, cancellationToken).ConfigureAwait(false);
@@ -585,9 +592,10 @@ internal sealed class WorkflowContext(
             return false;
         }
 
-        var reason = phase.PrepareTimedOut
-            ? $"{label} prepare phase timed out limit={phase.PrepareTimeoutMs / 1000}s"
-            : $"{label} battle phase timed out limit={phase.BattleTimeoutMs / 1000}s";
+        var (reason, limitMs) = phase.PrepareTimedOut
+            ? ($"{label} prepare phase timed out", phase.PrepareTimeoutMs)
+            : ($"{label} battle phase timed out", phase.BattleTimeoutMs);
+        Logger.Debug($"limit={limitMs / 1000}s pausedMs={pausedMs}");
         await RestartGameAsync(reason, cancellationToken).ConfigureAwait(false);
         return true;
     }
@@ -722,7 +730,7 @@ internal sealed class WorkflowEngine(
         {
             if (ctx.State.Restart)
             {
-                ctx.Logger.Info("Restart requested; resetting workflow state");
+                ctx.Logger.Info("Resetting workflow state for restart");
                 ctx.State.Restart = false;
                 ResetAllForRestart(ctx);
                 continue;
@@ -752,9 +760,12 @@ internal sealed class WorkflowEngine(
                 _modalEscalationTimer ??= Stopwatch.StartNew();
                 if (_modalEscalationTimer.ElapsedMilliseconds >= _modalRestartTimeoutMs)
                 {
+                    ctx.Logger.Debug(
+                        $"modalEscalation elapsed={_modalEscalationTimer.Elapsed.TotalSeconds:0.0}s limit={_modalRestartTimeoutMs / 1000}s"
+                    );
                     ResetModalTimers(resetEscalation: true);
                     await ctx.RestartGameAsync(
-                            $"Obstacles unresolved for {_modalRestartTimeoutMs / 1000}s",
+                            "Obstacles remained unresolved past restart limit",
                             cancellationToken
                         )
                         .ConfigureAwait(false);
@@ -763,8 +774,9 @@ internal sealed class WorkflowEngine(
 
                 if (_modalTimer.ElapsedMilliseconds >= _modalResetTimeoutMs)
                 {
-                    ctx.Logger.Warn(
-                        $"Obstacles unresolved for {_modalResetTimeoutMs / 1000}s (total {_modalEscalationTimer.Elapsed.TotalSeconds:0.0}s/{_modalRestartTimeoutMs / 1000}s); resetting workflow state"
+                    ctx.Logger.Warn("Obstacles remained unresolved; resetting workflow state");
+                    ctx.Logger.Debug(
+                        $"elapsed={_modalEscalationTimer.Elapsed.TotalSeconds:0.0}s/{_modalRestartTimeoutMs / 1000}s resetLimit={_modalResetTimeoutMs / 1000}s"
                     );
                     ResetAllForRestart(ctx, resetEscalation: false);
                     continue;
@@ -850,8 +862,9 @@ internal sealed class WorkflowEngine(
                 _mainScreenRecoveryTimer ??= Stopwatch.StartNew();
                 if (_mainScreenRecoveryTimer.ElapsedMilliseconds >= AppConstants.Timeout5Ms)
                 {
-                    ctx.Logger.Warn(
-                        $"Game stayed dead for {_mainScreenRecoveryTimer.Elapsed.TotalSeconds:0.0}s (limit={AppConstants.Timeout5Ms / 1000}s) during startup; rebooting Android"
+                    ctx.Logger.Warn("Game remained stopped during main screen wait");
+                    ctx.Logger.Debug(
+                        $"elapsed={_mainScreenRecoveryTimer.Elapsed.TotalSeconds:0.0}s limit={AppConstants.Timeout5Ms / 1000}s"
                     );
                     _mainScreenRecoveryTimer = null;
                     await ctx.RebootAndroidAsync(cancellationToken).ConfigureAwait(false);
@@ -859,8 +872,11 @@ internal sealed class WorkflowEngine(
                     return 0;
                 }
 
+                ctx.Logger.Debug(
+                    $"elapsed={_mainScreenRecoveryTimer.Elapsed.TotalSeconds:0.0}s/{AppConstants.Timeout5Ms / 1000}s"
+                );
                 await ctx.RestartGameAsync(
-                        $"Game not running while waiting for main screen elapsed={_mainScreenRecoveryTimer.Elapsed.TotalSeconds:0.0}s/{AppConstants.Timeout5Ms / 1000}s",
+                        "Game is not running while waiting for main screen",
                         cancellationToken
                     )
                     .ConfigureAwait(false);
@@ -871,8 +887,9 @@ internal sealed class WorkflowEngine(
 
             if (_mainScreenWaitTimer.ElapsedMilliseconds >= AppConstants.Timeout5Ms)
             {
-                ctx.Logger.Warn(
-                    $"Timed out waiting for main screen elapsed={_mainScreenWaitTimer.Elapsed.TotalSeconds:0.0}s limit={AppConstants.Timeout5Ms / 1000}s; rebooting Android"
+                ctx.Logger.Warn("Timed out waiting for main village screen");
+                ctx.Logger.Debug(
+                    $"elapsed={_mainScreenWaitTimer.Elapsed.TotalSeconds:0.0}s limit={AppConstants.Timeout5Ms / 1000}s"
                 );
                 _mainScreenRecoveryTimer = null;
                 await ctx.RebootAndroidAsync(cancellationToken).ConfigureAwait(false);
@@ -900,10 +917,8 @@ internal sealed class WorkflowEngine(
             _lastAliveCheck.Restart();
             if (await ConfirmGameDeadAsync(ctx, cancellationToken).ConfigureAwait(false))
             {
-                await ctx.RestartGameAsync(
-                        $"Game process not running for {AppConstants.TimeoutMs / 1000}s",
-                        cancellationToken
-                    )
+                ctx.Logger.Debug($"deadTimeout={AppConstants.TimeoutMs / 1000}s");
+                await ctx.RestartGameAsync("Game process stopped unexpectedly", cancellationToken)
                     .ConfigureAwait(false);
                 return 0;
             }
@@ -911,10 +926,10 @@ internal sealed class WorkflowEngine(
 
         if (elapsedMs >= AppConstants.Timeout5Ms)
         {
-            await ctx.RestartGameAsync(
-                    $"No screen matched within {AppConstants.Timeout5Ms / 1000}s",
-                    cancellationToken
-                )
+            ctx.Logger.Debug(
+                $"elapsed={elapsedMs / 1000.0:0.0}s limit={AppConstants.Timeout5Ms / 1000}s"
+            );
+            await ctx.RestartGameAsync("No recognized screen matched in time", cancellationToken)
                 .ConfigureAwait(false);
             return 0;
         }
@@ -951,8 +966,11 @@ internal sealed class WorkflowEngine(
 
         if (timer.ElapsedMilliseconds >= timeoutMs)
         {
+            ctx.Logger.Debug(
+                $"elapsed={timer.Elapsed.TotalSeconds:0.0}s limit={timeoutMs / 1000}s"
+            );
             await ctx.RestartGameAsync(
-                    $"Find button stayed unavailable timeout={timeoutMs / 1000}s",
+                    "Find button stayed unavailable past timeout",
                     cancellationToken
                 )
                 .ConfigureAwait(false);

@@ -121,7 +121,7 @@ internal sealed class ChestHandler
                     }
 
                     _taps++;
-                    ctx.Logger.Debug($"tap={_taps}");
+                    ctx.Logger.Debug($"kind={kind} tap={_taps}");
                     return AppConstants.Delay3Ms;
                 }
             )
@@ -141,12 +141,11 @@ internal sealed class ChestHandler
         CancellationToken cancellationToken
     )
     {
+        var kind = _activeChest;
         var taps = _taps;
         Reset();
-        await ctx.RestartGameAsync(
-                $"Timed out opening chest limit={AppConstants.Timeout3Ms / 1000}s taps={taps}",
-                cancellationToken
-            )
+        ctx.Logger.Debug($"kind={kind} limit={AppConstants.Timeout3Ms / 1000}s taps={taps}");
+        await ctx.RestartGameAsync("Timed out opening chest", cancellationToken)
             .ConfigureAwait(false);
         return 0;
     }

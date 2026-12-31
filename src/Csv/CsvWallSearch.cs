@@ -47,12 +47,14 @@ internal static class CsvWallSearch
                 ? $"({internalWall.X},{internalWall.Y})"
                 : "none";
             logger?.Debug(
-                $"side={mainSide} ext=({external.X},{external.Y}) int={internalText} candidates={candidates.Count} bands={bands.Count} minInnerDist={InnerWallMinEdgeDistance}"
+                $"Wall search side={mainSide} ext=({external.X},{external.Y}) int={internalText} candidates={candidates.Count} bands={bands.Count} minInnerDist={InnerWallMinEdgeDistance}"
             );
         }
         else
         {
-            logger?.Debug($"side={mainSide} candidates=0 bands={bands.Count}");
+            logger?.Debug(
+                $"Wall search side={mainSide} ext=none candidates={candidates.Count} bands={bands.Count}"
+            );
         }
 
         return locations;

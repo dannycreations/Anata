@@ -169,7 +169,7 @@ internal sealed class BattleOptionsHandler(BattleOptionsState state)
                 if (!needsBarRefresh)
                 {
                     ctx.Logger.Debug(
-                        $"Popup cleared during {AppConstants.Delay4Ms}ms settle window"
+                        $"Battle Options popup cleared during {AppConstants.Delay4Ms}ms settle window"
                     );
                     resolved = true;
                     break;
@@ -250,7 +250,10 @@ internal sealed class BattleOptionsHandler(BattleOptionsState state)
         if (!resolved)
         {
             ctx.Logger.Error(
-                $"Battle Options popup persisted for {handlingTimer.Elapsed.TotalSeconds:0.0}s (limit={AppConstants.Timeout4Ms / 1000}s); aborting popup handling"
+                "Battle Options popup persisted past timeout; aborting popup handling"
+            );
+            ctx.Logger.Debug(
+                $"elapsed={handlingTimer.Elapsed.TotalSeconds:0.0}s limit={AppConstants.Timeout4Ms / 1000}s"
             );
             return new BattleOptionsResult(BattleOptionsOutcome.Unresolved, null);
         }
@@ -317,9 +320,8 @@ internal sealed class BattleOptionsHandler(BattleOptionsState state)
 
             if (closeTimer.ElapsedMilliseconds >= AppConstants.TimeoutMs)
             {
-                ctx.Logger.Error(
-                    $"Battle Options popup ({kind}) did not close within {AppConstants.TimeoutMs / 1000}s"
-                );
+                ctx.Logger.Error($"Battle Options popup ({kind}) failed to close");
+                ctx.Logger.Debug($"limit={AppConstants.TimeoutMs / 1000}s");
                 break;
             }
         }

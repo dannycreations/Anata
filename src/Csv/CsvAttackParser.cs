@@ -108,7 +108,7 @@ internal static partial class CsvAttackParser
                         else
                         {
                             logger?.Debug(
-                                $"row={rowNumber} cmd=SIDEB ignored (forcedSideAlreadySet)"
+                                $"CSV row={rowNumber} cmd=SIDEB ignored reason=forcedSideAlreadySet"
                             );
                         }
                         break;
@@ -141,10 +141,7 @@ internal static partial class CsvAttackParser
         }
         catch (Exception ex)
         {
-            logger?.Error(
-                $"Failed to parse attack script path='{path}' err='{ex.GetType().Name}: {ex.Message}'",
-                ex
-            );
+            logger?.Error($"Failed to parse attack script '{path}'", ex);
             return CsvAttackScript.Empty;
         }
     }
@@ -163,8 +160,9 @@ internal static partial class CsvAttackParser
             if (!IsExemptMalformedRow(rawLine))
             {
                 logger?.Warn(
-                    $"row={rowNumber} cols={fields.Length} expected>=8 cmd='{command}' action={(ignoreRow ? "skip" : "parse_train")}"
+                    $"CSV row {rowNumber}: expected at least 8 columns (got {fields.Length}); {(ignoreRow ? "skipping row" : "parsing TRAIN row")}"
                 );
+                logger?.Debug($"cmd='{command}'");
             }
 
             return !ignoreRow;
@@ -179,7 +177,7 @@ internal static partial class CsvAttackParser
         {
             if (command != "NOTE" && command[0] is not (';' or '#' or '\''))
             {
-                logger?.Warn($"row={rowNumber} unknownCommand='{command}' action=skip");
+                logger?.Warn($"CSV row {rowNumber}: unknown command '{command}'; skipping");
             }
             return false;
         }
@@ -197,7 +195,7 @@ internal static partial class CsvAttackParser
     {
         if (forcedSideSeen)
         {
-            logger?.Debug($"row={rowNumber} cmd=SIDE ignored (forcedSideAlreadySet)");
+            logger?.Debug($"CSV row={rowNumber} cmd=SIDE ignored reason=forcedSideAlreadySet");
             return;
         }
 
@@ -211,7 +209,7 @@ internal static partial class CsvAttackParser
             if (sidePassRows.Count > 0)
             {
                 logger?.Debug(
-                    $"row={rowNumber} cmd=SIDE forcedSide='{normalizedForced}' overrides {sidePassRows.Count} earlier row(s)"
+                    $"CSV row={rowNumber} cmd=SIDE forcedSide='{normalizedForced}' overrides={sidePassRows.Count}"
                 );
             }
             // First forced SIDE row wins regardless of earlier weighted rows.
@@ -302,7 +300,7 @@ internal static partial class CsvAttackParser
         var entry = resolveTroop(name);
         if (entry is not { } troop)
         {
-            logger?.Warn($"row={rowNumber} cmd=TRAIN unrecognizedTroop='{name}'");
+            logger?.Warn($"CSV row {rowNumber}: unrecognized TRAIN troop '{name}'");
             return;
         }
 
@@ -311,7 +309,7 @@ internal static partial class CsvAttackParser
         {
             if (raw.Length > 0 && raw != "0")
             {
-                logger?.Warn($"row={rowNumber} cmd=TRAIN troop='{name}' invalidQty='{raw}'");
+                logger?.Warn($"CSV row {rowNumber}: invalid TRAIN quantity '{raw}' for '{name}'");
             }
 
             return;
@@ -336,21 +334,21 @@ internal static partial class CsvAttackParser
         if (!CsvMakeSideResolver.IsValidSide(side))
         {
             logger?.Warn(
-                $"row={rowNumber} cmd=MAKE label='{label}' invalidSide='{side}' action=skip"
+                $"CSV row {rowNumber}: invalid MAKE side '{side}' for '{label}'; skipping"
             );
             return;
         }
 
         if (!IsVectorLabel(label))
         {
-            logger?.Warn($"row={rowNumber} cmd=MAKE invalidLabel='{label}' action=skip");
+            logger?.Warn($"CSV row {rowNumber}: invalid MAKE label '{label}'; skipping");
             return;
         }
 
         if (!MakeDirections.Contains(direction))
         {
             logger?.Warn(
-                $"row={rowNumber} cmd=MAKE label='{label}' invalidDir='{direction}' action=skip"
+                $"CSV row {rowNumber}: invalid MAKE direction '{direction}' for '{label}'; skipping"
             );
             return;
         }
@@ -370,7 +368,7 @@ internal static partial class CsvAttackParser
             if (target == CsvBuildingTarget.None)
             {
                 logger?.Warn(
-                    $"row={rowNumber} cmd=MAKE label='{label}' unknownTarget='{targetName}' action=ignore_target"
+                    $"CSV row {rowNumber}: unknown MAKE target '{targetName}' for '{label}'; ignoring target"
                 );
             }
         }
@@ -379,15 +377,16 @@ internal static partial class CsvAttackParser
         if (target != CsvBuildingTarget.None && count is not (1 or 5))
         {
             logger?.Warn(
-                $"row={rowNumber} cmd=MAKE label='{label}' target={target} invalidCount={count} expected='1|5' action=skip"
+                $"CSV row {rowNumber}: unsupported count {count} for MAKE target '{target}' ('{label}'); skipping"
             );
+            logger?.Debug("expectedCount='1|5'");
             return;
         }
 
         if (points.TryGetValue(label, out var previousPoint))
         {
             logger?.Debug(
-                $"row={rowNumber} cmd=MAKE overwriting label='{label}' prevRow={previousPoint.RowNumber} prevTarget={previousPoint.BuildingTarget}"
+                $"CSV row={rowNumber} cmd=MAKE overwriting label='{label}' prevRow={previousPoint.RowNumber} prevTarget={previousPoint.BuildingTarget}"
             );
         }
 
@@ -448,7 +447,7 @@ internal static partial class CsvAttackParser
         if (action.Indexes.Count == 0)
         {
             logger?.Warn(
-                $"row={rowNumber} cmd=DROP label='{pointLabel}' invalidIndexes='{indexField}' action=skip"
+                $"CSV row {rowNumber}: invalid DROP indexes '{indexField}' for '{pointLabel}'; skipping"
             );
             return null;
         }
@@ -464,7 +463,7 @@ internal static partial class CsvAttackParser
             return new CsvWaitAction(min, max, ParseWaitBreakConditions(ValueAt(fields, 2)));
         }
 
-        logger?.Warn($"row={rowNumber} cmd=WAIT invalidDuration='{rawDuration}' action=skip");
+        logger?.Warn($"CSV row {rowNumber}: invalid WAIT duration '{rawDuration}'; skipping");
         return null;
     }
 

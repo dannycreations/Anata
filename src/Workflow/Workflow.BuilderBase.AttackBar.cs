@@ -111,14 +111,14 @@ internal sealed partial class BuilderBaseWorkflow
             }
 
             ctx.Logger.Debug(
-                $"scan={scanLabel} machine=none hadMachine={stageState.HasMachine} startSlotX={startSlotX}"
+                $"BB bar scan={scanLabel} machine=none hadMachine={stageState.HasMachine} startSlotX={startSlotX}"
             );
         }
         else
         {
             machineSlotOffset = 1;
             ctx.Logger.Debug(
-                $"scan={scanLabel} machine='{currentMachineMatch.Key}' center=({currentMachineMatch.Center.X},{currentMachineMatch.Center.Y}) score={currentMachineMatch.Score:0.00} dead={machineDead}"
+                $"BB bar scan={scanLabel} machine='{currentMachineMatch.Key}' center=({currentMachineMatch.Center.X},{currentMachineMatch.Center.Y}) score={currentMachineMatch.Score:0.00} dead={machineDead}"
             );
 
             var machineDeployed = Vision.MatchPixels(frame, ScreenCatalog.BBMachineDeployed);
@@ -133,7 +133,7 @@ internal sealed partial class BuilderBaseWorkflow
                 stageState.IsMachineAlive = false;
                 if (!isRemainingPass)
                 {
-                    ctx.Logger.Debug("Machine already defeated at stage start");
+                    ctx.Logger.Debug("Builder Base machine already defeated at stage start");
                 }
             }
             else
@@ -174,7 +174,10 @@ internal sealed partial class BuilderBaseWorkflow
             )
             {
                 ctx.Logger.Warn(
-                    $"slot={slotIndex} troop={troopKey} banner=({bannerX},{ScreenCatalog.BBTroopBannerY}) out of frame={frame.Width}x{frame.Height}; skipping slot"
+                    $"Skipping Builder Base slot {slotIndex} ({troopKey}): banner pixel outside frame"
+                );
+                ctx.Logger.Debug(
+                    $"banner=({bannerX},{ScreenCatalog.BBTroopBannerY}) frame={frame.Width}x{frame.Height}"
                 );
                 continue;
             }
@@ -327,7 +330,7 @@ internal sealed partial class BuilderBaseWorkflow
             if (fallbackQty > 0)
             {
                 ctx.Logger.Debug(
-                    $"troop={troopKey} fallbackBannerY={fallbackY} qty={fallbackQty} primaryOcr={FormatRead(primaryRead)} fallbackOcr={FormatRead(fallbackRead)}"
+                    $"BB OCR fallback troop={troopKey} fallbackY={fallbackY} qty={fallbackQty} primary={FormatRead(primaryRead)} fallback={FormatRead(fallbackRead)}"
                 );
                 return fallbackQty;
             }
@@ -335,7 +338,7 @@ internal sealed partial class BuilderBaseWorkflow
             if (!isRemainingPass)
             {
                 ctx.Logger.Debug(
-                    $"slot={slotIndex} troop={troopKey} bannerKind=Blue rgb=({red},{green},{blue}) at=({bannerX},{ScreenCatalog.BBTroopBannerY}) ocr='primary={FormatRead(primaryRead)},fallback={FormatRead(fallbackRead)}' qty=0"
+                    $"BB slot={slotIndex} troop={troopKey} banner=Blue rgb=({red},{green},{blue}) at=({bannerX},{ScreenCatalog.BBTroopBannerY}) primary={FormatRead(primaryRead)} fallback={FormatRead(fallbackRead)} qty=0"
                 );
             }
             return 0;
@@ -344,7 +347,7 @@ internal sealed partial class BuilderBaseWorkflow
         if (!isRemainingPass)
         {
             ctx.Logger.Debug(
-                $"slot={slotIndex} troop={troopKey} bannerKind=None rgb=({red},{green},{blue}) at=({bannerX},{ScreenCatalog.BBTroopBannerY}) ocr='' qty=0"
+                $"BB slot={slotIndex} troop={troopKey} banner=None rgb=({red},{green},{blue}) at=({bannerX},{ScreenCatalog.BBTroopBannerY}) qty=0"
             );
         }
         return 0;

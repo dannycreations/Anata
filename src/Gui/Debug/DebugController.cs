@@ -178,7 +178,7 @@ internal sealed class DebugController
         catch (Exception ex)
         {
             _appendOutput(
-                Logger.FormatEntry("ERROR", $"Couldn't load profile '{name}': {ex.Message}")
+                Logger.FormatEntry("ERROR", $"Could not load profile '{name}': {ex.Message}")
             );
             return;
         }
@@ -238,13 +238,14 @@ internal sealed class DebugController
                 await zoomTask.ConfigureAwait(true);
             }
 
+            var wasCancelled = cts.IsCancellationRequested;
             _debugBusy = false;
             if (ReferenceEquals(_debugCts, cts))
             {
                 _debugCts = null;
             }
             cts.Dispose();
-            if (!_closing)
+            if (!_closing && !wasCancelled)
             {
                 _appendOutput(Logger.FormatEntry("INFO", $"Finished '{ActionName(action)}'"));
             }
@@ -277,7 +278,7 @@ internal sealed class DebugController
             adbSerial,
             templateKey: null,
             tapPoint: null,
-            $"Running '{ActionName(DebugAction.Zoom)}' alongside the recording on '{name}' (instance={config.EmulatorInstance}, serial={adbSerial})",
+            $"Running '{ActionName(DebugAction.Zoom)}' alongside recording on '{name}' (instance={config.EmulatorInstance}, serial={adbSerial})",
             "Zoom out failed",
             cts.Token
         );
@@ -341,9 +342,7 @@ internal sealed class DebugController
         }
         catch (OperationCanceledException)
         {
-            _appendOutput(
-                Logger.FormatEntry("INFO", $"Debug action '{ActionName(action)}' cancelled")
-            );
+            _appendOutput(Logger.FormatEntry("INFO", $"Cancelled '{ActionName(action)}'"));
         }
         catch (Exception ex)
         {
@@ -483,7 +482,6 @@ internal sealed class DebugController
                             runOnce: false
                         );
                         await zoomContext.ZoomOutAsync(cancellationToken).ConfigureAwait(false);
-                        logger.Info("Finished zoom-out test");
                         break;
                     case DebugAction.Obstacles:
                         var obstacleOutcome = await WorkflowRunner
@@ -496,7 +494,7 @@ internal sealed class DebugController
                                 cancellationToken
                             )
                             .ConfigureAwait(false);
-                        logger.Info($"Obstacle check finished: {obstacleOutcome}");
+                        logger.Info($"Obstacle check result: {obstacleOutcome}");
                         break;
                     case DebugAction.TapCenter:
                         var centerFrame = await device
@@ -531,7 +529,7 @@ internal sealed class DebugController
         }
         catch (OperationCanceledException)
         {
-            logger.Info($"Debug action '{ActionName(action)}' cancelled");
+            logger.Info($"Cancelled '{ActionName(action)}'");
         }
         catch (Exception ex)
         {
@@ -552,7 +550,8 @@ internal sealed class DebugController
         var capturedAt = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
         var path = Path.Combine(captureDirectory, $"{capturedAt}.png");
         SavePng(frame, path);
-        logger.Info($"Saved screenshot to '{path}' ({frame.Width}x{frame.Height})");
+        logger.Info($"Saved screenshot ({frame.Width}x{frame.Height})");
+        logger.Debug($"path='{path}'");
     }
 
     private static async Task RecordAsync(
@@ -566,9 +565,8 @@ internal sealed class DebugController
         var stamp = DateTime.Now.ToString("yyyyMMdd-HHmmssfff", CultureInfo.InvariantCulture);
         var folder = Path.Combine(captureDirectory, stamp);
 
-        logger.Info(
-            "Recording lossless PNG frames (click 'Stop Recording' or 'Stop Action' to stop)"
-        );
+        logger.Info("Recording lossless PNG frames");
+        logger.Debug("Click 'Stop Recording' or 'Stop Action' to stop; duplicate frames skipped");
         var saved = 0;
         var skipped = 0;
         ImageFrame? previous = null;
@@ -606,9 +604,8 @@ internal sealed class DebugController
         {
             if (saved > 0)
             {
-                logger.Info(
-                    $"Saved recording: {saved} unique frame(s) in '{folder}' ({skipped} duplicate(s) skipped)"
-                );
+                logger.Info($"Saved recording: {saved} unique frame(s)");
+                logger.Debug($"folder='{folder}' skippedDuplicates={skipped}");
             }
             else if (cancellationToken.IsCancellationRequested)
             {
@@ -637,12 +634,13 @@ internal sealed class DebugController
         var frame = await device.CaptureAsync(cancellationToken).ConfigureAwait(false);
         var resources = VillageResources.Read(frame, cancellationToken);
         logger.Info(
-            $"OCR village read: G={VillageResources.FormatAmount(resources.Gold)}, "
-                + $"E={VillageResources.FormatAmount(resources.Elixir)}, "
-                + $"DE={VillageResources.FormatAmount(resources.DarkElixir)} (hasDark={resources.HasDarkElixir}), "
-                + $"Gems={VillageResources.FormatAmount(resources.Gems)}, "
+            $"Village resources: G={VillageResources.FormatAmount(resources.Gold)} "
+                + $"E={VillageResources.FormatAmount(resources.Elixir)} "
+                + $"DE={VillageResources.FormatAmount(resources.DarkElixir)} "
+                + $"Gems={VillageResources.FormatAmount(resources.Gems)} "
                 + $"Builders={VillageResources.FormatBuilders(resources.Builders)}"
         );
+        logger.Debug($"hasDark={resources.HasDarkElixir}");
     }
 
     private static async Task DetectScreensAsync(
@@ -678,12 +676,13 @@ internal sealed class DebugController
         var match = vision.SearchBest([new TemplateSpec(templateKey)], frame, cancellationToken);
         if (match is null)
         {
-            logger.Info($"Template '{templateKey}' didn't match");
+            logger.Info($"Template '{templateKey}' did not match");
             return;
         }
 
-        logger.Info(
-            $"Template '{match.Key}' matched at ({match.Center.X},{match.Center.Y}) (score={match.Score:0.00})"
+        logger.Info($"Template '{match.Key}' matched at ({match.Center.X},{match.Center.Y})");
+        logger.Debug(
+            $"score={match.Score:0.00} bounds={match.Bounds.X},{match.Bounds.Y},{match.Bounds.Width}x{match.Bounds.Height}"
         );
     }
 

@@ -79,9 +79,12 @@ internal sealed partial class AdbDevice : IDisposable
             .ConfigureAwait(false);
         if (result.ExitCode != 0)
         {
-            _logger?.Warn(
-                $"adb start-server failed serial={_serial} exit={result.ExitCode} stderr='{result.Stderr.Trim()}'; continuing"
-            );
+            _logger?.Warn($"adb start-server failed (exit={result.ExitCode}); continuing");
+            var stderr = result.Stderr.Trim();
+            if (stderr.Length > 0)
+            {
+                _logger?.Debug($"stderr='{stderr}'");
+            }
         }
     }
 
@@ -93,22 +96,25 @@ internal sealed partial class AdbDevice : IDisposable
         CancellationToken cancellationToken = default
     )
     {
-        _logger?.Debug($"Connecting adb device serial={_serial}");
+        _logger?.Debug($"Connecting adb serial={_serial}");
         var result = await RunRawAsync(["connect", _serial], cancellationToken, timeoutMs)
             .ConfigureAwait(false);
         var stdout = result.Stdout.Trim();
         var stderr = result.Stderr.Trim();
         if (result.ExitCode != 0)
         {
-            _logger?.Warn(
-                $"adb connect failed serial={_serial} exit={result.ExitCode} output='{(stderr.Length > 0 ? stderr : stdout)}'"
-            );
+            _logger?.Warn($"adb connect failed serial={_serial} (exit={result.ExitCode})");
+            var detail = stderr.Length > 0 ? stderr : stdout;
+            if (detail.Length > 0)
+            {
+                _logger?.Debug($"output='{detail}'");
+            }
             return false;
         }
 
         if (stdout.Length > 0)
         {
-            _logger?.Debug($"adb connect response serial={_serial} stdout='{stdout}'");
+            _logger?.Debug($"adb connect response='{stdout}'");
         }
 
         return stdout.StartsWith("connected to", StringComparison.OrdinalIgnoreCase)
@@ -161,7 +167,7 @@ internal sealed partial class AdbDevice : IDisposable
 
     public Task StopGameAsync(CancellationToken cancellationToken = default)
     {
-        _logger?.Debug($"Force-stopping pkg={AppConstants.GamePackage} serial={_serial}");
+        _logger?.Debug($"Force-stopping pkg={AppConstants.GamePackage}");
         return ShellAsync($"am force-stop {AppConstants.GamePackage}", cancellationToken);
     }
 
@@ -183,22 +189,26 @@ internal sealed partial class AdbDevice : IDisposable
             {
                 detail = result.Stdout.Trim();
             }
-            _logger?.Warn(
-                $"Game launch command failed pkg={AppConstants.GamePackage} serial={_serial} exit={result.ExitCode} output='{detail}'"
-            );
+            _logger?.Warn($"Game launch failed (exit={result.ExitCode})");
+            _logger?.Debug($"pkg={AppConstants.GamePackage} output='{detail}'");
             return false;
         }
 
         if (HasLaunchError(result.Stdout) || HasLaunchError(result.Stderr))
         {
-            _logger?.Warn(
-                $"Game launch reported error pkg={AppConstants.GamePackage} serial={_serial} stdout='{result.Stdout.Trim()}' stderr='{result.Stderr.Trim()}'"
+            _logger?.Warn("Game launch reported an error");
+            var stdout = result.Stdout.Trim();
+            var stderr = result.Stderr.Trim();
+            _logger?.Debug(
+                $"pkg={AppConstants.GamePackage}"
+                    + (stdout.Length > 0 ? $" stdout='{stdout}'" : string.Empty)
+                    + (stderr.Length > 0 ? $" stderr='{stderr}'" : string.Empty)
             );
             return false;
         }
 
         _logger?.Debug(
-            $"Game launch succeeded pkg={AppConstants.GamePackage} serial={_serial} stdout='{result.Stdout.Trim()}'"
+            $"Game launch command succeeded pkg={AppConstants.GamePackage} stdout='{result.Stdout.Trim()}'"
         );
         return true;
     }
@@ -269,11 +279,22 @@ internal sealed partial class AdbDevice : IDisposable
                             );
                         }
 
-                        _logger?.Warn(
-                            timedOut
-                                ? $"Screencap stream timed out serial={_serial} attemptLimit={attemptTimeoutMs / 1000.0:0.0}s elapsed={recoveryTimer.Elapsed.TotalSeconds:0.0}s/{AppConstants.Timeout4Ms / 1000}s binarySafe={wasRawMode}; restarting stream, waiting {AppConstants.Delay3Ms}ms, and reconnecting"
-                                : $"Screencap stream failed serial={_serial} elapsed={recoveryTimer.Elapsed.TotalSeconds:0.0}s/{AppConstants.Timeout4Ms / 1000}s binarySafe={wasRawMode} err='{ex.GetType().Name}: {ex.Message}'; restarting stream, waiting {AppConstants.Delay3Ms}ms, and reconnecting"
-                        );
+                        if (timedOut)
+                        {
+                            _logger?.Warn(
+                                "Screencap stream timed out; restarting and reconnecting"
+                            );
+                            _logger?.Debug(
+                                $"attemptLimit={attemptTimeoutMs / 1000.0:0.0}s elapsed={recoveryTimer.Elapsed.TotalSeconds:0.0}s/{AppConstants.Timeout4Ms / 1000}s binarySafe={wasRawMode} retryDelayMs={AppConstants.Delay3Ms}"
+                            );
+                        }
+                        else
+                        {
+                            _logger?.Warn("Screencap stream failed; restarting and reconnecting");
+                            _logger?.Debug(
+                                $"elapsed={recoveryTimer.Elapsed.TotalSeconds:0.0}s/{AppConstants.Timeout4Ms / 1000}s binarySafe={wasRawMode} retryDelayMs={AppConstants.Delay3Ms} err='{ex.GetType().Name}: {ex.Message}'"
+                            );
+                        }
                         await Vision
                             .DelayAsync(AppConstants.Delay3Ms, linkedToken)
                             .ConfigureAwait(false);
@@ -297,7 +318,7 @@ internal sealed partial class AdbDevice : IDisposable
 
     public async Task ResetAsync(CancellationToken cancellationToken = default)
     {
-        _logger?.Debug($"Resetting persistent adb streams (screencap, minitouch) serial={_serial}");
+        _logger?.Debug("Resetting persistent adb streams (screencap, minitouch)");
         await RunGatedAsync(
                 _captureGate,
                 _ =>
@@ -445,7 +466,7 @@ internal sealed partial class AdbDevice : IDisposable
         _screencapStdin = process.StandardInput.BaseStream;
         _screencapStdout = process.StandardOutput.BaseStream;
         _logger?.Debug(
-            $"Started persistent screencap serial={_serial} pid={process.Id} binarySafe={rawMode} args='{string.Join(' ', arguments)}'"
+            $"Started persistent screencap pid={process.Id} binarySafe={rawMode} args='{string.Join(' ', arguments)}'"
         );
         return process;
     }
@@ -465,16 +486,15 @@ internal sealed partial class AdbDevice : IDisposable
         // Do not cache transient command failures (e.g. device offline during restart).
         if (result.ExitCode != 0)
         {
-            _logger?.Warn(
-                $"Binary-safe shell probe failed serial={_serial} exit={result.ExitCode} stderr='{result.Stderr.Trim()}'; using CRLF decoding without caching result"
-            );
+            _logger?.Warn("Binary-safe shell probe failed; using CRLF decoding temporarily");
+            _logger?.Debug($"exit={result.ExitCode} stderr='{result.Stderr.Trim()}'");
             return false;
         }
 
         var supported = result.Stdout == "a\nb";
         _supportsBinaryShell = supported;
         _logger?.Debug(
-            $"Binary-safe shell probe serial={_serial} binarySafe={supported} stdoutLen={result.Stdout.Length} hasCrLf={result.Stdout.Contains("\r\n", StringComparison.Ordinal)}"
+            $"Binary-safe shell probe complete binarySafe={supported} stdoutLen={result.Stdout.Length} hasCrLf={result.Stdout.Contains("\r\n", StringComparison.Ordinal)}"
         );
         return supported;
     }

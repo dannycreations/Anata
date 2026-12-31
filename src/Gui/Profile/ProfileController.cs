@@ -413,7 +413,7 @@ internal sealed class ProfileSession(string name, string directory) : IDisposabl
             SetStatus(ProfileStatus.Paused);
         }
 
-        AddGuiLine("INFO", "Pause requested (will pause at the next screen check)");
+        AddGuiLine("INFO", "Pause requested (takes effect at next screen check)");
         return true;
     }
 
@@ -667,7 +667,7 @@ internal sealed class ProfileSession(string name, string directory) : IDisposabl
 
         cts?.Dispose();
 
-        if (stopRequested)
+        if (stopRequested || cancellationToken.IsCancellationRequested)
         {
             AddGuiLine("INFO", "Profile stopped");
         }
@@ -815,7 +815,7 @@ internal sealed class ProfileController : IDisposable
         catch (Exception ex)
         {
             session.AddLine(
-                Logger.FormatEntry("ERROR", $"Couldn't load profile '{name}': {ex.Message}")
+                Logger.FormatEntry("ERROR", $"Could not load profile '{name}': {ex.Message}")
             );
             return new(StartResult.LoadFailed, $"'{name}' did not start: {ex.Message}", session);
         }

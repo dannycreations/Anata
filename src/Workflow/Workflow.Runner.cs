@@ -119,9 +119,8 @@ internal static class WorkflowRunner
             modalTimer ??= Stopwatch.StartNew();
             if (modalTimer.ElapsedMilliseconds >= AppConstants.TimeoutMs)
             {
-                logger.Warn(
-                    $"Obstacles unresolved after {AppConstants.TimeoutMs / 1000}s; requesting restart"
-                );
+                logger.Warn("Obstacles unresolved during check; requesting restart");
+                logger.Debug($"limit={AppConstants.TimeoutMs / 1000}s");
                 state.Restart = true;
                 return ObstacleCheckOutcome.Restart;
             }
@@ -152,13 +151,10 @@ internal static class WorkflowRunner
 
         var (adbPath, adbSerial) = ResolveConnection(config, adbPathOverride, serialOverride);
         logger.Debug(
-            $"Session env date={DateTime.Now:yyyy-MM-dd} os='{Environment.OSVersion}' runtime='{Environment.Version}' arch={(Environment.Is64BitProcess ? "x64" : "x86")} expectedDisplay={AppConstants.ScreenWidth}x{AppConstants.ScreenHeight}@{AppConstants.DisplayDpi}dpi/{AppConstants.DisplayFps}fps protectY={ScreenCatalog.AttackBarProtectY} root='{AppConfig.RootDirectory}'"
+            $"Session env date={DateTime.Now:yyyy-MM-dd} os='{Environment.OSVersion}' runtime='{Environment.Version}' arch={(Environment.Is64BitProcess ? "x64" : "x86")}"
         );
         logger.Debug(
             $"Connection instance='{config.EmulatorInstance}' serial={adbSerial} adb='{adbPath}' emulator='{config.EmulatorPath}'"
-        );
-        logger.Debug(
-            $"Config mode={(builderBase ? "BuilderBase" : "HomeVillage")} configBB={config.BuilderBase} once={runOnce} script='{config.AttackScriptPath}' battleOptions={config.BattleOptionsMonitoring} attackTypes=[{string.Join(',', config.AttackTypeEnable)}] matchType=[{string.Join(',', config.FilterMatchType)}] minG=[{string.Join(',', config.FilterMinGold)}] minE=[{string.Join(',', config.FilterMinElixir)}] minDE=[{string.Join(',', config.FilterMinDarkElixir)}] minCollectors={config.CollectorMatchesMin} stopNoLoot={config.StopAtkNoLootEnable}({config.StopAtkNoLootTime}s) stopNoRes={config.StopAtkNoResources} stop1Star={config.StopAtkOneStar} stop2Star={config.StopAtkTwoStars} stopPctHigh={config.StopAtkPctHigherEnable}({config.StopAtkPctHigherAmt}%) stopPctStall={config.StopAtkPctNoChangeEnable}({config.StopAtkPctNoChangeTime}s) logDays={config.LogRetentionDays} logMaxMb={config.LogMaxSizeMb}"
         );
 
         if (
@@ -168,7 +164,7 @@ internal static class WorkflowRunner
         )
         {
             logger.Error(
-                "Both Dead Base and Live Base modes are disabled in AttackTypeEnable; stopping session"
+                "Both Dead Base and Live Base are disabled in AttackTypeEnable; stopping session"
             );
             return 0;
         }
@@ -244,7 +240,7 @@ internal static class WorkflowRunner
                 {
                     if (!await launcher.EnsureRunningAsync(cancellationToken).ConfigureAwait(false))
                     {
-                        logger.Warn("Aborting session because emulator/game startup failed");
+                        logger.Error("Aborting session because startup failed");
                         return 1;
                     }
 
@@ -268,9 +264,8 @@ internal static class WorkflowRunner
                 }
                 catch (DeviceOfflineException ex)
                 {
-                    logger.Warn(
-                        $"Emulator went offline ({ex.Message}); resetting ADB streams, closing instance, retrying in {AppConstants.Delay3Ms}ms"
-                    );
+                    logger.Warn("Emulator went offline; resetting ADB and restarting instance");
+                    logger.Debug($"reason='{ex.Message}' retryDelayMs={AppConstants.Delay3Ms}");
                     await device.ResetAsync(cancellationToken).ConfigureAwait(false);
                     launcher.CloseInstance(cancellationToken);
                     engine.ResetAllForRestart(ctx);

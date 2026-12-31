@@ -69,7 +69,7 @@ internal sealed partial class BuilderBaseWorkflow
         {
             ctx.Logger.Info($"Triggering {machineName} ability");
             ctx.Logger.Debug(
-                $"matched='{abilityKey}' score={machineAbility.Score:0.00} tap=({machinePosition.X},{machinePosition.Y})"
+                $"key='{abilityKey}' score={machineAbility.Score:0.00} tap=({machinePosition.X},{machinePosition.Y})"
             );
             await ctx
                 .Device.TapAsync(
@@ -121,7 +121,7 @@ internal sealed partial class BuilderBaseWorkflow
 
                 ctx.Logger.Info("Triggering Bomber ability");
                 ctx.Logger.Debug(
-                    $"matched='{bomberMatch.Key}' score={bomberMatch.Score:0.00} tap=({bomberMatch.Center.X},{bomberMatch.Center.Y}) slotX={ability.SlotX}"
+                    $"key='{bomberMatch.Key}' score={bomberMatch.Score:0.00} tap=({bomberMatch.Center.X},{bomberMatch.Center.Y}) slotX={ability.SlotX}"
                 );
                 await ctx
                     .Device.TapAsync(
@@ -138,7 +138,7 @@ internal sealed partial class BuilderBaseWorkflow
             if (ScreenCatalog.BBAbilityIsUsed(frame, ability.SlotX))
             {
                 ctx.Logger.Debug(
-                    $"troop={ability.DisplayName} slotX={ability.SlotX} status=already_used"
+                    $"Troop ability already used troop={ability.DisplayName} slotX={ability.SlotX}"
                 );
                 ability.Pending = false;
                 continue;

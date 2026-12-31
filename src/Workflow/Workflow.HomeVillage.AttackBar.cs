@@ -268,7 +268,7 @@ internal sealed partial class HomeVillageWorkflow
                 }
 
                 ctx.Logger.Debug(
-                    $"page0Candidates={firstPageCandidateCount} >= {ExtendedAttackBarMinSlots}; scanning page=1"
+                    $"Scanning attack bar page=1 page0Candidates={firstPageCandidateCount} threshold={ExtendedAttackBarMinSlots}"
                 );
                 await DragAttackBarAsync(ctx, attackBar, targetPage: 1, cancellationToken)
                     .ConfigureAwait(false);
@@ -364,9 +364,8 @@ internal sealed partial class HomeVillageWorkflow
 
             if (resolved.Count > MaxAttackBarSlots)
             {
-                ctx.Logger.Warn(
-                    $"page={scanPage} candidates={resolved.Count} exceeds cap={MaxAttackBarSlots}; truncating"
-                );
+                ctx.Logger.Warn($"Attack bar page {scanPage + 1} exceeded slot cap; truncating");
+                ctx.Logger.Debug($"candidates={resolved.Count} cap={MaxAttackBarSlots}");
             }
 
             var slotLimit = Math.Min(resolved.Count, MaxAttackBarSlots);
@@ -432,7 +431,7 @@ internal sealed partial class HomeVillageWorkflow
                     }
 
                     ctx.Logger.Debug(
-                        $"troop={troopKey} pos=({candidate.Center.X},{candidate.Center.Y}) page={scanPage} markers={amountMarkers.Count} ocr={ocrDetail} fallbackQty={quantity} source={fallbackReason}"
+                        $"Quantity fallback troop={troopKey} pos=({candidate.Center.X},{candidate.Center.Y}) page={scanPage} markers={amountMarkers.Count} ocr={ocrDetail} qty={quantity} source={fallbackReason}"
                     );
                 }
 
@@ -453,12 +452,12 @@ internal sealed partial class HomeVillageWorkflow
             }
             else if (pageSlots.Count > 0)
             {
+                var startIndex = 0;
+                var added = 0;
                 if (scanned.Count == 0)
                 {
                     scanned.AddRange(pageSlots);
-                    ctx.Logger.Debug(
-                        $"Added {pageSlots.Count} unique slot(s) from page=1 startIndex=0 page1Slots={pageSlots.Count}"
-                    );
+                    added = pageSlots.Count;
                 }
                 else
                 {
@@ -471,7 +470,6 @@ internal sealed partial class HomeVillageWorkflow
                         firstPageTroops.Add(scanned[i].TroopKey);
                     }
 
-                    var startIndex = 0;
                     var lastFirstPageTroop = scanned[^1].TroopKey;
                     for (var i = 0; i < pageSlots.Count; i++)
                     {
@@ -488,7 +486,6 @@ internal sealed partial class HomeVillageWorkflow
                         }
                     }
 
-                    var added = 0;
                     for (var i = startIndex; i < pageSlots.Count; i++)
                     {
                         if (!firstPageTroops.Contains(pageSlots[i].TroopKey))
@@ -497,13 +494,13 @@ internal sealed partial class HomeVillageWorkflow
                             added++;
                         }
                     }
+                }
 
-                    if (added > 0)
-                    {
-                        ctx.Logger.Debug(
-                            $"Added {added} unique slot(s) from page=1 startIndex={startIndex} page1Slots={pageSlots.Count}"
-                        );
-                    }
+                if (added > 0)
+                {
+                    ctx.Logger.Debug(
+                        $"Merged page=1 slots added={added} startIndex={startIndex} page1Slots={pageSlots.Count}"
+                    );
                 }
             }
         }

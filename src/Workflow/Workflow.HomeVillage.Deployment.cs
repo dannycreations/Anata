@@ -71,7 +71,7 @@ internal sealed partial class HomeVillageWorkflow
             var fixedPoint = DropGeometry.HomeVillageEdges.ClampInside(target.Point);
             var details = new DropPointDetails(target.Point, Point.Empty, fixedPoint);
             logger.Debug(
-                $"{logPrefix}troop={troopKey} qty={target.Quantity} vector={target.Label}[{target.Index}] {DropGeometry.FormatTapCoordinates(in details)}"
+                $"{logPrefix}drop fixed troop={troopKey} qty={target.Quantity} vector={target.Label}[{target.Index}] {DropGeometry.FormatTapCoordinates(in details)}"
             );
             return new TapPointSource(
                 target,
@@ -99,7 +99,7 @@ internal sealed partial class HomeVillageWorkflow
                 RangeY
             );
             logger.Debug(
-                $"{LogPrefix}troop={TroopKey} tap={tap + 1}/{tapCount} vector={Target.Label}[{Target.Index}] {DropGeometry.FormatTapCoordinates(in details)}"
+                $"{LogPrefix}drop troop={TroopKey} tap={tap + 1}/{tapCount} vector={Target.Label}[{Target.Index}] {DropGeometry.FormatTapCoordinates(in details)}"
             );
             return details.Clamp;
         }
@@ -371,7 +371,7 @@ internal sealed partial class HomeVillageWorkflow
             }
             else if (!IsBattleAborted(ctx, battle, cancellationToken))
             {
-                ctx.Logger.Warn("Attack bar refresh failed; keeping previous bar snapshot");
+                ctx.Logger.Warn("Attack bar refresh failed; keeping previous bar");
             }
         }
 
@@ -531,7 +531,8 @@ internal sealed partial class HomeVillageWorkflow
             return RequestEarlyEnd(
                 ctx,
                 battle,
-                $"Stopping deployment (damage>{ctx.Config.StopAtkPctHigherAmt}%)"
+                $"Stopping deployment (damage>{ctx.Config.StopAtkPctHigherAmt}%)",
+                $"damage={pctDamage}%"
             );
         }
 
@@ -549,7 +550,7 @@ internal sealed partial class HomeVillageWorkflow
             if (townHallDestroyed)
             {
                 ctx.Logger.Debug(
-                    $"townHallDestroyed=true elapsedMs={elapsedMs} damage={damage?.ToString(CultureInfo.InvariantCulture) ?? "?"}% damageRead={damageRead?.ToString(CultureInfo.InvariantCulture) ?? "none"} won1={battleStar1} won2={battleStar2}"
+                    $"WAIT townHallDestroyed elapsedMs={elapsedMs} damage={damage?.ToString(CultureInfo.InvariantCulture) ?? "?"}% read={damageRead?.ToString(CultureInfo.InvariantCulture) ?? "none"} star1={battleStar1} star2={battleStar2}"
                 );
                 if (wait.Conditions.BreakOnTownHall)
                 {
@@ -563,7 +564,7 @@ internal sealed partial class HomeVillageWorkflow
         if (wait.Conditions.BreakOnFiftyPercent && damage is > 49)
         {
             ctx.Logger.Debug(
-                $"Breaking WAIT: damage={damage}% damageRead={damageRead?.ToString(CultureInfo.InvariantCulture) ?? "none"} (>49%)"
+                $"Breaking WAIT: damage={damage}% read={damageRead?.ToString(CultureInfo.InvariantCulture) ?? "none"} (>49%)"
             );
             battle.ActiveWait = null;
             battle.StepIndex++;
@@ -611,7 +612,7 @@ internal sealed partial class HomeVillageWorkflow
             )
             {
                 ctx.Logger.Debug(
-                    $"siege=({currentSiege.Center.X},{currentSiege.Center.Y}) page={currentSiege.Page} destroyed=true elapsedMs={elapsedMs}"
+                    $"WAIT siegeDestroyed center=({currentSiege.Center.X},{currentSiege.Center.Y}) page={currentSiege.Page} elapsedMs={elapsedMs}"
                 );
                 battle.ActiveWait = null;
                 battle.StepIndex++;
@@ -636,11 +637,7 @@ internal sealed partial class HomeVillageWorkflow
                 : !Vision.MatchPixels(waitFrame, ScreenCatalog.BattleHasDarkElixir);
             if (darkDepleted)
             {
-                return RequestEarlyEnd(
-                    ctx,
-                    battle,
-                    "All enemy resources depleted; stopping deployment"
-                );
+                return RequestEarlyEnd(ctx, battle, "Stopping deployment (no resources left)");
             }
         }
 
@@ -741,21 +738,23 @@ internal sealed partial class HomeVillageWorkflow
             }
             else
             {
-                ctx.Logger.Debug($"Skipping {action.Troop}: not present on attack bar");
+                ctx.Logger.Debug($"Skipping {action.Troop}: not on attack bar");
                 return false;
             }
         }
         else
         {
-            var preferredSlotCenter = battle.AttackBar.Slots[initialSlotIndex].Center;
+            var preferredSlot = battle.AttackBar.Slots[initialSlotIndex];
+            var preferredSlotCenter = preferredSlot.Center;
             var isSpecialDrop = detector?.FixedQuantity == true;
             var quantity = action.Quantity.Pick(Random.Shared);
             var targets = BuildDropTargets(battle, action, quantity);
 
             if (targets.Count == 0)
             {
-                ctx.Logger.Warn(
-                    $"Skipping {troopKey}: no valid points for vectors=[{string.Join(',', action.Vectors)}] indexes=[{string.Join(',', action.Indexes)}]"
+                ctx.Logger.Warn($"Skipping {troopKey}: no valid drop points");
+                ctx.Logger.Debug(
+                    $"vectors=[{string.Join(',', action.Vectors)}] indexes=[{string.Join(',', action.Indexes)}]"
                 );
             }
             else
@@ -765,6 +764,9 @@ internal sealed partial class HomeVillageWorkflow
                     isSpecialDrop && quantity == 1
                         ? $"Dropping {troopKey}"
                         : $"Dropping {quantity}x {troopKey}"
+                );
+                ctx.Logger.Debug(
+                    $"slot=({preferredSlot.Center.X},{preferredSlot.Center.Y}) page={preferredSlot.Page} vectors=[{string.Join(',', action.Vectors)}] indexes=[{string.Join(',', action.Indexes)}] targets={targets.Count}"
                 );
                 postTapElapsedMs = await DeployTargetsAsync(
                         ctx,
@@ -807,7 +809,7 @@ internal sealed partial class HomeVillageWorkflow
             performedWork = true;
             if (suppressWarden && heroIndex == CsvHeroDeployment.WardenIndex)
             {
-                ctx.Logger.Debug($"Suppressing Warden health check during sleepMs={sleepAfter}");
+                ctx.Logger.Debug($"Suppressing Warden health check sleepMs={sleepAfter}");
             }
 
             if (
@@ -931,7 +933,7 @@ internal sealed partial class HomeVillageWorkflow
                 if (!isSpecialDrop)
                 {
                     ctx.Logger.Debug(
-                        $"troop={troopKey} exhausted targetIndex={targetIndex}/{targets.Count}"
+                        $"Troop exhausted troop={troopKey} target={targetIndex}/{targets.Count}"
                     );
                 }
                 break;
@@ -1045,13 +1047,15 @@ internal sealed partial class HomeVillageWorkflow
                             attackBar.DeployedFixedSlots.Add(troopKey);
                         }
                         ctx.Logger.Debug(
-                            $"troop={troopKey} slotIndex={droppedIndex} remainingQty={remainingQuantity} markedDeployed={markedDeployed}"
+                            $"Special slot dropped troop={troopKey} slotIndex={droppedIndex} remainingQty={remainingQuantity} markedDeployed={markedDeployed}"
                         );
                     }
                     else
                     {
                         attackBar.DeployedFixedSlots.Add(troopKey);
-                        ctx.Logger.Debug($"troop={troopKey} slotIndex=-1 markedDeployed=true");
+                        ctx.Logger.Debug(
+                            $"Special slot dropped troop={troopKey} slotIndex=-1 markedDeployed=true"
+                        );
                     }
                 }
                 else
@@ -1217,7 +1221,7 @@ internal sealed partial class HomeVillageWorkflow
                 if (alreadyDeployed)
                 {
                     ctx.Logger.Debug(
-                        $"troop={troopKey} confirmed deployed despite Battle Options popup"
+                        $"Confirmed deployed despite Battle Options popup troop={troopKey}"
                     );
                     return (PreTapOutcome.Ready, preferredSlotCenter, 0);
                 }
@@ -1489,8 +1493,9 @@ internal sealed partial class HomeVillageWorkflow
         );
         if (targets.Count == 0)
         {
-            ctx.Logger.Warn(
-                $"Skipping {remainSlot.TroopKey}: no valid points for vectors=[{string.Join(',', action.Vectors)}] indexes=[{string.Join(',', action.Indexes)}]"
+            ctx.Logger.Warn($"Skipping remaining {remainSlot.TroopKey}: no valid drop points");
+            ctx.Logger.Debug(
+                $"vectors=[{string.Join(',', action.Vectors)}] indexes=[{string.Join(',', action.Indexes)}]"
             );
         }
         else
@@ -1820,16 +1825,15 @@ internal sealed partial class HomeVillageWorkflow
         var (canRetry, updatedPopupStartedAt) = CheckPopupRetry(popupStartedAt);
         if (!canRetry)
         {
-            ctx.Logger.Warn(
-                $"Gave up dropping {troopKey} after {AppConstants.Timeout3Ms / 1000}s of Battle Options interruptions"
-            );
+            ctx.Logger.Warn($"Gave up dropping {troopKey} after Battle Options interruptions");
+            ctx.Logger.Debug($"limit={AppConstants.Timeout3Ms / 1000}s");
             return (PreTapOutcome.Stop, refreshedCenter, updatedPopupStartedAt);
         }
 
         var elapsedMs = (int)
             Stopwatch.GetElapsedTime(updatedPopupStartedAt!.Value).TotalMilliseconds;
         ctx.Logger.Debug(
-            $"troop={troopKey} interrupted='{detail}' elapsedMs={elapsedMs} limitMs={AppConstants.Timeout3Ms}"
+            $"Drop interrupted troop={troopKey} reason='{detail}' elapsedMs={elapsedMs} limitMs={AppConstants.Timeout3Ms}"
         );
         return (PreTapOutcome.Retry, refreshedCenter, updatedPopupStartedAt);
     }

@@ -39,7 +39,7 @@ internal sealed partial class BuilderBaseWorkflow
             else
             {
                 var scanLabel = stageState.IsSecondStage ? "Second" : "Fresh";
-                ctx.Logger.Warn($"No deployable Builder Base slots found scan={scanLabel}");
+                ctx.Logger.Warn($"No deployable Builder Base slots found (scan={scanLabel})");
             }
 
             return (true, false);
@@ -67,7 +67,7 @@ internal sealed partial class BuilderBaseWorkflow
             stageState.FirstPassQuarter = quarter;
             ctx.Logger.Info($"Deploying Builder Base stage {stageNumber} (pass {passNumber}/2)");
             ctx.Logger.Debug(
-                $"quarter={quarter} excludedQuarter=none scenery='{scenery.TemplateKey}' slots={attackBar.Count} diamond=[T=({scenery.Diamond.Top.X},{scenery.Diamond.Top.Y}),R=({scenery.Diamond.Right.X},{scenery.Diamond.Right.Y}),B=({scenery.Diamond.Bottom.X},{scenery.Diamond.Bottom.Y}),L=({scenery.Diamond.Left.X},{scenery.Diamond.Left.Y})]"
+                $"quarter={quarter} excluded=none scenery='{scenery.TemplateKey}' slots={attackBar.Count} diamond=[T=({scenery.Diamond.Top.X},{scenery.Diamond.Top.Y}),R=({scenery.Diamond.Right.X},{scenery.Diamond.Right.Y}),B=({scenery.Diamond.Bottom.X},{scenery.Diamond.Bottom.Y}),L=({scenery.Diamond.Left.X},{scenery.Diamond.Left.Y})]"
             );
         }
         else
@@ -76,7 +76,7 @@ internal sealed partial class BuilderBaseWorkflow
                 $"Deploying remaining Builder Base stage {stageNumber} (pass {passNumber}/2)"
             );
             ctx.Logger.Debug(
-                $"quarter={quarter} excludedQuarter={stageState.FirstPassQuarter} scenery='{scenery.TemplateKey}' slots={attackBar.Count}"
+                $"quarter={quarter} excluded={stageState.FirstPassQuarter} scenery='{scenery.TemplateKey}' slots={attackBar.Count}"
             );
         }
 
@@ -141,7 +141,7 @@ internal sealed partial class BuilderBaseWorkflow
 
                 var drop = scenery.Edges.PickDropPointWithDetails(quarter, Random.Shared);
                 ctx.Logger.Debug(
-                    $"drop troop={slot.TroopKey} n={index + 1}/{slot.Quantity} quarter={quarter} {DropGeometry.FormatTapCoordinates(in drop)}"
+                    $"BB drop troop={slot.TroopKey} n={index + 1}/{slot.Quantity} quarter={quarter} {DropGeometry.FormatTapCoordinates(in drop)}"
                 );
                 stageState.Phase.EnsureBattleTimerStarted();
                 await ctx

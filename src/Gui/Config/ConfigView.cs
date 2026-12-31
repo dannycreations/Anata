@@ -183,7 +183,7 @@ internal sealed class ConfigView : TabPage
         bottomLayout.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 84));
         bottomLayout.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
 
-        _hintLabel = ClassicTheme.MakeLabel(_tips, "Changes apply on next Start.");
+        _hintLabel = ClassicTheme.MakeLabel("Changes apply on next Start.");
         _hintLabel.AutoSize = false;
         _hintLabel.AutoEllipsis = true;
         _hintLabel.Dock = DockStyle.Fill;
@@ -192,13 +192,13 @@ internal sealed class ConfigView : TabPage
         _hintLabel.Margin = new Padding(0, 0, 8, 0);
         bottomLayout.Controls.Add(_hintLabel, 0, 0);
 
-        _reloadButton = ClassicTheme.MakeButton(_tips, "Reload", width: 84);
+        _reloadButton = ClassicTheme.MakeButton("Reload", width: 84);
         _reloadButton.Dock = DockStyle.Fill;
         _reloadButton.Margin = new Padding(0, 0, 6, 0);
         _reloadButton.Click += (_, _) => ReloadRequested?.Invoke(this, EventArgs.Empty);
         bottomLayout.Controls.Add(_reloadButton, 1, 0);
 
-        _saveButton = ClassicTheme.MakeButton(_tips, "Save", width: 84);
+        _saveButton = ClassicTheme.MakeButton("Save", width: 84);
         _saveButton.Dock = DockStyle.Fill;
         _saveButton.Margin = Padding.Empty;
         _saveButton.Click += (_, _) => SaveRequested?.Invoke(this, EventArgs.Empty);
@@ -267,9 +267,17 @@ internal sealed class ConfigView : TabPage
     private static ConfigField[] FieldsFor(string section) =>
         Array.FindAll(ConfigFields.All, field => field.IniSection == section);
 
+    private void SetTip(Control control, string? tip)
+    {
+        if (!string.IsNullOrWhiteSpace(tip))
+        {
+            _tips.SetToolTip(control, tip);
+        }
+    }
+
     private GroupBox BuildSearchFilterGroup(Padding margin)
     {
-        var group = ClassicTheme.MakeGroupBox(_tips, "Search filter");
+        var group = ClassicTheme.MakeGroupBox("Search filter");
         group.Dock = DockStyle.Fill;
         group.Margin = margin;
 
@@ -287,8 +295,16 @@ internal sealed class ConfigView : TabPage
             grid.RowStyles.Add(new RowStyle(SizeType.Absolute, RowHeight));
         }
 
-        var deadHeader = MakeColumnHeader("Dead Base", new Padding(0, 0, 4, 0));
-        var liveHeader = MakeColumnHeader("Live Base", new Padding(4, 0, 0, 0));
+        var deadHeader = MakeColumnHeader(
+            "Dead Base",
+            new Padding(0, 0, 4, 0),
+            "Bases with at least the minimum full elixir collectors set in Collectors."
+        );
+        var liveHeader = MakeColumnHeader(
+            "Live Base",
+            new Padding(4, 0, 0, 0),
+            "Bases with fewer full elixir collectors than the Collectors minimum."
+        );
         grid.Controls.Add(deadHeader, 1, 0);
         grid.Controls.Add(liveHeader, 2, 0);
 
@@ -437,16 +453,13 @@ internal sealed class ConfigView : TabPage
         List<Control> liveControls
     )
     {
-        const string matchTip =
-            "AND: match all filters above 0. OR: match any filter above 0. PLUS: gold + elixir combined (ignores dark elixir).";
-
         _controller.Register(field);
         var label = MakeRowLabel(labelText, field.Tip);
         grid.Controls.Add(label, 0, row);
 
         var (initialDead, initialLive) = _controller.GetIntPair(field, fallback: 1);
-        var dead = MakeMatchTypeCombo(matchTip, new Padding(0, 1, 4, 1), initialDead);
-        var live = MakeMatchTypeCombo(matchTip, new Padding(4, 1, 0, 1), initialLive);
+        var dead = MakeMatchTypeCombo(field.Tip, new Padding(0, 1, 4, 1), initialDead);
+        var live = MakeMatchTypeCombo(field.Tip, new Padding(4, 1, 0, 1), initialLive);
 
         void Push()
         {
@@ -537,7 +550,7 @@ internal sealed class ConfigView : TabPage
         bool fillRows = false
     )
     {
-        var group = ClassicTheme.MakeGroupBox(_tips, title);
+        var group = ClassicTheme.MakeGroupBox(title);
         group.Dock = DockStyle.Fill;
         group.Margin = margin;
 
@@ -608,7 +621,8 @@ internal sealed class ConfigView : TabPage
             }
             else
             {
-                TextBox text = ClassicTheme.MakeTextBox(_tips, field.Tip);
+                TextBox text = ClassicTheme.MakeTextBox();
+                SetTip(text, field.Tip);
                 text.Text = _controller.GetValue(field);
                 text.TextChanged += (_, _) =>
                 {
@@ -622,12 +636,8 @@ internal sealed class ConfigView : TabPage
                     var cellPanel = ClassicTheme.MakePanel();
                     cellPanel.Dock = DockStyle.Fill;
                     cellPanel.Margin = new Padding(0, 1, 0, 1);
-                    Button browse = ClassicTheme.MakeButton(
-                        _tips,
-                        "...",
-                        "Browse for this file.",
-                        width: 26
-                    );
+                    Button browse = ClassicTheme.MakeButton("...", width: 26);
+                    _tips.SetToolTip(browse, "Browse for a CSV file.");
                     browse.Dock = DockStyle.Right;
                     browse.Click += (_, _) => BrowseFor(text, field.Name);
                     text.Dock = DockStyle.Fill;
@@ -717,26 +727,28 @@ internal sealed class ConfigView : TabPage
         _rows.Add(new Row(sync, controls));
     }
 
-    private Label MakeColumnHeader(string text, Padding margin)
+    private Label MakeColumnHeader(string text, Padding margin, string tip)
     {
-        var label = ClassicTheme.MakeLabel(_tips, text);
+        var label = ClassicTheme.MakeLabel(text);
         label.AutoSize = false;
         label.AutoEllipsis = true;
         label.Dock = DockStyle.Fill;
         label.TextAlign = ContentAlignment.BottomLeft;
         label.ForeColor = ClassicTheme.MutedText;
         label.Margin = margin;
+        _tips.SetToolTip(label, tip);
         return label;
     }
 
     private Label MakeRowLabel(string text, string tip)
     {
-        Label label = ClassicTheme.MakeLabel(_tips, text, tip);
+        Label label = ClassicTheme.MakeLabel(text);
         label.AutoSize = false;
         label.AutoEllipsis = true;
         label.Dock = DockStyle.Fill;
         label.TextAlign = ContentAlignment.MiddleLeft;
         label.Margin = Padding.Empty;
+        SetTip(label, tip);
         return label;
     }
 
@@ -752,11 +764,7 @@ internal sealed class ConfigView : TabPage
             TabStop = false,
             Checked = isChecked,
         };
-        if (!string.IsNullOrWhiteSpace(tip))
-        {
-            _tips.SetToolTip(check, tip);
-        }
-
+        SetTip(check, tip);
         return check;
     }
 
@@ -772,7 +780,7 @@ internal sealed class ConfigView : TabPage
         };
         combo.Items.AddRange(MatchTypeOptions);
         combo.SelectedIndex = MatchTypeToIndex(matchType);
-        _tips.SetToolTip(combo, tip);
+        SetTip(combo, tip);
         return combo;
     }
 
@@ -794,11 +802,7 @@ internal sealed class ConfigView : TabPage
             Margin = margin,
             Value = Math.Clamp(value, 0, maxValue),
         };
-        if (!string.IsNullOrWhiteSpace(tip))
-        {
-            _tips.SetToolTip(numeric, tip);
-        }
-
+        SetTip(numeric, tip);
         return numeric;
     }
 

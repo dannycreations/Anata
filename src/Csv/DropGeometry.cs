@@ -511,7 +511,7 @@ internal static class DropGeometry
             var resolvedSide = CsvMakeSideResolver.Resolve(definition.Side, random);
             var side = TryResolveSide(resolvedSide, mainSide, out var found) ? found : string.Empty;
             logger?.Debug(
-                $"Town Hall not detected; fallbackSide='{side}' rawSide='{definition.Side}' mainSide={mainSide}"
+                $"Town Hall fallback side='{side}' rawSide='{definition.Side}' mainSide={mainSide}"
             );
             return RandomPointOnSide(side, random);
         }
@@ -547,7 +547,7 @@ internal static class DropGeometry
             targetPoint is not null && definition.Count == 5
                 ? HomeVillageEdges.EdgeLineFor(mainSide)
                 : [];
-        var targetPoints = MakeTargetPoints(
+        return MakeTargetPoints(
             definition,
             targetPoint,
             targetEdge,
@@ -556,14 +556,6 @@ internal static class DropGeometry
             logger,
             clamp
         );
-        if (targetPoints.Count == 0)
-        {
-            logger?.Warn(
-                $"row={definition.RowNumber} targetDrop='{label}' target={definition.BuildingTarget} count={definition.Count} produced=0"
-            );
-        }
-
-        return targetPoints;
     }
 
     internal static Dictionary<string, IReadOnlyList<Point>> BuildDropVectors(
@@ -609,7 +601,10 @@ internal static class DropGeometry
         if (!TryResolveSide(makeSide, mainSide, out var side))
         {
             logger?.Warn(
-                $"Vector '{label}' invalidSide='{point.Side}' mainSide={mainSide}; fallback=mapCenter({ScreenCatalog.MapCenterFallback.X},{ScreenCatalog.MapCenterFallback.Y})"
+                $"Vector '{label}': invalid side '{point.Side}'; falling back to map center"
+            );
+            logger?.Debug(
+                $"mainSide={mainSide} fallback=({ScreenCatalog.MapCenterFallback.X},{ScreenCatalog.MapCenterFallback.Y})"
             );
             return [ScreenCatalog.MapCenterFallback];
         }
@@ -618,7 +613,10 @@ internal static class DropGeometry
         if (line.Count == 0)
         {
             logger?.Warn(
-                $"Vector '{label}' emptyDropLine='{side}'; fallback=mapCenter({ScreenCatalog.MapCenterFallback.X},{ScreenCatalog.MapCenterFallback.Y})"
+                $"Vector '{label}': drop line '{side}' is empty; falling back to map center"
+            );
+            logger?.Debug(
+                $"fallback=({ScreenCatalog.MapCenterFallback.X},{ScreenCatalog.MapCenterFallback.Y})"
             );
             return [ScreenCatalog.MapCenterFallback];
         }
@@ -664,7 +662,7 @@ internal static class DropGeometry
         }
 
         logger?.Debug(
-            $"vector='{label}' side='{side}' rawSide='{point.Side}' points={result.Count} offset={point.Offset} dir={point.Direction} clamp={clamp}"
+            $"Built vector='{label}' side='{side}' rawSide='{point.Side}' points={result.Count} offset={point.Offset} dir={point.Direction} clamp={clamp}"
         );
         return result;
     }
@@ -866,7 +864,7 @@ internal static class DropGeometry
     {
         if (point.BuildingTarget == CsvBuildingTarget.None)
         {
-            logger?.Warn($"row={point.RowNumber} target=None; returning empty");
+            logger?.Warn($"CSV row {point.RowNumber}: MAKE target is None; skipping");
             return [];
         }
 
@@ -875,14 +873,15 @@ internal static class DropGeometry
         if (!TryResolveSide(makeSide, mainSide, out var side))
         {
             logger?.Warn(
-                $"row={point.RowNumber} target={displayName} invalidSide='{makeSide}' mainSide={mainSide}; returning empty"
+                $"CSV row {point.RowNumber}: invalid side '{makeSide}' for target '{displayName}'; skipping"
             );
+            logger?.Debug($"mainSide={mainSide}");
             return [];
         }
 
         if (targetPoint is null)
         {
-            logger?.Debug($"row={point.RowNumber} target={displayName} location=missing");
+            logger?.Warn($"CSV row {point.RowNumber}: target '{displayName}' not found; skipping");
             return [];
         }
 
@@ -896,7 +895,7 @@ internal static class DropGeometry
                 var clampNote =
                     clamp && drop != raw ? $" raw=({raw.X},{raw.Y}) clamped=true" : string.Empty;
                 logger?.Debug(
-                    $"row={point.RowNumber} target={displayName} side='{side}' offset={point.Offset} clamp={clamp} drop=({drop.X},{drop.Y}){clampNote}"
+                    $"Target point row={point.RowNumber} target='{displayName}' side='{side}' offset={point.Offset} clamp={clamp} drop=({drop.X},{drop.Y}){clampNote}"
                 );
                 return [drop];
             }
@@ -904,19 +903,28 @@ internal static class DropGeometry
                 if (edgePoints.Count == 0)
                 {
                     logger?.Warn(
-                        $"row={point.RowNumber} target={displayName} count=5 edgeLine=empty"
+                        $"CSV row {point.RowNumber}: empty edge line for target '{displayName}' (count=5); skipping"
                     );
                     return [];
                 }
 
                 var result = DeployableNextTo(location, side, edgePoints);
+                if (result.Length == 0)
+                {
+                    logger?.Warn(
+                        $"CSV row {point.RowNumber}: no deployable points found near target '{displayName}'"
+                    );
+                    logger?.Debug($"anchor=({location.X},{location.Y}) side='{side}'");
+                    return result;
+                }
+
                 logger?.Debug(
-                    $"row={point.RowNumber} target={displayName} anchor=({location.X},{location.Y}) side='{side}' points=[{string.Join(", ", result.Select(p => $"({p.X},{p.Y})"))}]"
+                    $"Target points row={point.RowNumber} target='{displayName}' anchor=({location.X},{location.Y}) side='{side}' points=[{string.Join(", ", result.Select(p => $"({p.X},{p.Y})"))}]"
                 );
                 return result;
             default:
                 logger?.Warn(
-                    $"row={point.RowNumber} target={displayName} unsupportedCount={point.Count} expected='1|5'"
+                    $"CSV row {point.RowNumber}: unsupported count {point.Count} for target '{displayName}'; expected 1 or 5"
                 );
                 return [];
         }

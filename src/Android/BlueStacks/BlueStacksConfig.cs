@@ -20,7 +20,7 @@ internal sealed class BlueStacksConfig(Logger logger, AppConfig config)
     {
         if (!TryGetConfigTarget(out var path, out var entries))
         {
-            logger.Debug("BlueStacks config check skipped: EmulatorInstance is blank");
+            logger.Warn("BlueStacks config check skipped: EmulatorInstance is blank");
             return false;
         }
 
@@ -34,16 +34,14 @@ internal sealed class BlueStacksConfig(Logger logger, AppConfig config)
                 return true;
             }
 
-            logger.Debug(
-                $"BlueStacks config mismatch path='{path}' instance='{config.EmulatorInstance}' detail='{mismatch}'"
-            );
+            logger.Warn($"BlueStacks config out of sync: {mismatch}");
+            logger.Debug($"path='{path}' instance='{config.EmulatorInstance}'");
             return false;
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
-            logger.Warn(
-                $"Could not read BlueStacks config path='{path}' err='{ex.GetType().Name}: {ex.Message}'; treating config as out of sync"
-            );
+            logger.Warn("Could not read BlueStacks config; treating as out of sync");
+            logger.Debug($"path='{path}' err='{ex.GetType().Name}: {ex.Message}'");
             return false;
         }
     }
@@ -69,16 +67,15 @@ internal sealed class BlueStacksConfig(Logger logger, AppConfig config)
             }
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
             {
-                logger.Error(
-                    $"Failed to read BlueStacks config path='{path}' instance='{config.EmulatorInstance}' err='{ex.GetType().Name}: {ex.Message}'"
-                );
+                logger.Error($"Failed to read BlueStacks config '{path}'", ex);
                 return false;
             }
 
             if (warnIfIncomplete && !HasRequiredEntries(lines, requiredEntries, out var mismatch))
             {
-                logger.Warn(
-                    $"BlueStacks config out of sync path='{path}' instance='{config.EmulatorInstance}' mismatch='{mismatch}'; rewriting required and performance entries"
+                logger.Warn($"BlueStacks config out of sync: {mismatch}");
+                logger.Debug(
+                    $"path='{path}' instance='{config.EmulatorInstance}' action='rewriting required and performance entries'"
                 );
             }
 
@@ -171,7 +168,8 @@ internal sealed class BlueStacksConfig(Logger logger, AppConfig config)
         (string Key, string QuotedValue)[] entries
     )
     {
-        var changed = false;
+        var updatedCount = 0;
+        var addedCount = 0;
         Span<bool> found = stackalloc bool[entries.Length];
         var foundCount = 0;
         for (var i = 0; i < lines.Length; i++)
@@ -190,7 +188,7 @@ internal sealed class BlueStacksConfig(Logger logger, AppConfig config)
             var rendered = $"{entries[entryIndex].Key}={entries[entryIndex].QuotedValue}";
             if (!string.Equals(lines[i], rendered, StringComparison.Ordinal))
             {
-                changed = true;
+                updatedCount++;
                 lines[i] = rendered;
             }
             if (!found[entryIndex])
@@ -208,18 +206,16 @@ internal sealed class BlueStacksConfig(Logger logger, AppConfig config)
             {
                 if (!found[j])
                 {
-                    changed = true;
+                    addedCount++;
                     extendedLines.Add($"{entries[j].Key}={entries[j].QuotedValue}");
                 }
             }
             linesToWrite = extendedLines;
         }
 
-        if (!changed)
+        if (updatedCount == 0 && addedCount == 0)
         {
-            logger.Debug(
-                $"BlueStacks config unchanged path='{path}' instance='{config.EmulatorInstance}' entries={entries.Length}"
-            );
+            logger.Debug($"BlueStacks config unchanged entries={entries.Length} path='{path}'");
             return true;
         }
 
@@ -232,13 +228,12 @@ internal sealed class BlueStacksConfig(Logger logger, AppConfig config)
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
-            logger.Error(
-                $"Failed to write BlueStacks config path='{path}' instance='{config.EmulatorInstance}' err='{ex.GetType().Name}: {ex.Message}'"
-            );
+            logger.Error($"Failed to write BlueStacks config '{path}'", ex);
             return false;
         }
 
         logger.Info($"Updated BlueStacks config for '{config.EmulatorInstance}'");
+        logger.Debug($"path='{path}' updated={updatedCount} added={addedCount}");
         return true;
     }
 

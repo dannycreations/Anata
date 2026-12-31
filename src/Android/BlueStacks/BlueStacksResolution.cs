@@ -21,16 +21,13 @@ internal sealed class BlueStacksResolution(
         if (clientWidth != AppConstants.ScreenWidth || clientHeight != AppConstants.ScreenHeight)
         {
             logger.Warn(
-                $"Client size mismatch actual={clientWidth}x{clientHeight} expected={AppConstants.ScreenWidth}x{AppConstants.ScreenHeight}"
+                $"Client size mismatch: got {clientWidth}x{clientHeight}, expected {AppConstants.ScreenWidth}x{AppConstants.ScreenHeight}"
             );
             return false;
         }
 
         if (!configEditor.CheckConfiguration())
         {
-            logger.Warn(
-                "BlueStacks config failed required display/ADB check; see preceding BlueStacksConfig debug mismatch"
-            );
             return false;
         }
 
@@ -48,9 +45,8 @@ internal sealed class BlueStacksResolution(
             && Math.Abs(scale - 1.0) > 0.0001
         )
         {
-            logger.Warn(
-                $"Android font_scale mismatch actual={scale} expected=1.0 raw='{fontScale.Trim()}'"
-            );
+            logger.Warn($"Android font_scale mismatch: got {scale}, expected 1.0");
+            logger.Debug($"raw='{fontScale.Trim()}'");
             return false;
         }
 
@@ -114,7 +110,7 @@ internal sealed class BlueStacksResolution(
                 lastWidth = width;
                 lastHeight = height;
                 logger.Debug(
-                    $"Attempt {attempt + 1} elapsed={timer.Elapsed.TotalSeconds:0.0}s/{AppConstants.TimeoutMs / 1000}s: client unavailable actual={width}x{height} host=0x{host:X}"
+                    $"Resize attempt={attempt + 1} clientUnavailable actual={width}x{height} host=0x{host:X} elapsed={timer.Elapsed.TotalSeconds:0.0}s/{AppConstants.TimeoutMs / 1000}s"
                         + (host != IntPtr.Zero ? " action=restore" : string.Empty)
                 );
                 if (host != IntPtr.Zero)
@@ -168,7 +164,7 @@ internal sealed class BlueStacksResolution(
             )
             {
                 logger.Debug(
-                    $"Attempt {attempt + 1} elapsed={timer.Elapsed.TotalSeconds:0.0}s/{AppConstants.TimeoutMs / 1000}s: GetWindowRect failed host=0x{host:X}"
+                    $"Resize attempt={attempt + 1} getWindowRectFailed host=0x{host:X} elapsed={timer.Elapsed.TotalSeconds:0.0}s/{AppConstants.TimeoutMs / 1000}s"
                 );
                 if (!await DelayOrTimeoutAsync().ConfigureAwait(false))
                 {
@@ -202,8 +198,9 @@ internal sealed class BlueStacksResolution(
             if (targetWindowWidth < 100 || targetWindowHeight < 100)
             {
                 logger.Warn(
-                    $"Aborting window resize: computed outer={targetWindowWidth}x{targetWindowHeight} (<100px) from client={width}x{height} outer={windowWidth}x{windowHeight}"
+                    $"Aborting window resize: computed outer size {targetWindowWidth}x{targetWindowHeight} is under 100px"
                 );
+                logger.Debug($"client={width}x{height} outer={windowWidth}x{windowHeight}");
                 return (width, height);
             }
 
@@ -214,8 +211,9 @@ internal sealed class BlueStacksResolution(
 
             if (!BlueStacksWindow.ResizeWindow(host, targetWindowWidth, targetWindowHeight))
             {
-                logger.Warn(
-                    $"Attempt {attempt + 1} elapsed={timer.Elapsed.TotalSeconds:0.0}s/{AppConstants.TimeoutMs / 1000}s: SetWindowPos failed targetOuter={targetWindowWidth}x{targetWindowHeight} host=0x{host:X}"
+                logger.Warn($"SetWindowPos failed on resize attempt {attempt + 1}");
+                logger.Debug(
+                    $"targetOuter={targetWindowWidth}x{targetWindowHeight} host=0x{host:X} elapsed={timer.Elapsed.TotalSeconds:0.0}s/{AppConstants.TimeoutMs / 1000}s"
                 );
                 if (!await DelayOrTimeoutAsync().ConfigureAwait(false))
                 {
@@ -246,7 +244,7 @@ internal sealed class BlueStacksResolution(
             }
 
             logger.Debug(
-                $"Attempt {attempt + 1} elapsed={timer.Elapsed.TotalSeconds:0.0}s/{AppConstants.TimeoutMs / 1000}s: requestedOuter={targetWindowWidth}x{targetWindowHeight} nudge={expectControlResize} gotClient={width}x{height}"
+                $"Resize attempt={attempt + 1} requestedOuter={targetWindowWidth}x{targetWindowHeight} nudge={expectControlResize} gotClient={width}x{height} elapsed={timer.Elapsed.TotalSeconds:0.0}s/{AppConstants.TimeoutMs / 1000}s"
             );
             if (!await DelayOrTimeoutAsync().ConfigureAwait(false))
             {
@@ -254,8 +252,9 @@ internal sealed class BlueStacksResolution(
             }
         }
 
-        logger.Warn(
-            $"Resize timed out after {timer.Elapsed.TotalSeconds:0.0}s (limit={AppConstants.TimeoutMs / 1000}s) lastClient={lastWidth}x{lastHeight} target={targetWidth}x{targetHeight}"
+        logger.Warn($"Window resize timed out after {timer.Elapsed.TotalSeconds:0.0}s");
+        logger.Debug(
+            $"lastClient={lastWidth}x{lastHeight} target={targetWidth}x{targetHeight} limit={AppConstants.TimeoutMs / 1000}s"
         );
         return (lastWidth, lastHeight);
     }

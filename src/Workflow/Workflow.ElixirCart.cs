@@ -48,7 +48,7 @@ internal sealed class ElixirCartHandler
                     ),
                 (ctx, ct) =>
                 {
-                    ctx.Logger.Info("Elixir Cart is empty; closing window");
+                    ctx.Logger.Info("Elixir Cart is empty");
                     return CloseWindowAsync(ctx, windowVerified: false, ct);
                 }
             )
@@ -62,9 +62,7 @@ internal sealed class ElixirCartHandler
                     && Vision.MatchPixels(ctx.Frame, ScreenCatalog.BBElixirCartWindow),
                 (ctx, ct) =>
                 {
-                    ctx.Logger.Warn(
-                        "Elixir Cart claim button not matched and empty state not confirmed; closing window"
-                    );
+                    ctx.Logger.Warn("Elixir Cart state unconfirmed; closing");
                     return CloseWindowAsync(ctx, windowVerified: true, ct);
                 }
             )
@@ -79,7 +77,7 @@ internal sealed class ElixirCartHandler
         {
             _due = true;
             logger.Debug(
-                $"Scheduled Elixir Cart collection for next cycle completedCycles={_completedCycles} interval={CycleInterval}"
+                $"Scheduled Elixir Cart check completedCycles={_completedCycles} interval={CycleInterval}"
             );
         }
     }
@@ -105,12 +103,13 @@ internal sealed class ElixirCartHandler
         );
         if (cartMatch is null)
         {
-            ctx.Logger.Debug("Elixir Cart template not matched on current frame");
+            ctx.Logger.Debug("Elixir Cart not matched on current frame");
             return false;
         }
 
+        ctx.Logger.Info("Opening Elixir Cart");
         ctx.Logger.Debug(
-            $"Matched '{cartMatch.Key}' center=({cartMatch.Center.X},{cartMatch.Center.Y}) score={cartMatch.Score:0.00} delayMs={AppConstants.Delay3Ms}"
+            $"key='{cartMatch.Key}' center=({cartMatch.Center.X},{cartMatch.Center.Y}) score={cartMatch.Score:0.00} delayMs={AppConstants.Delay3Ms}"
         );
         await ctx
             .Device.TapAsync(

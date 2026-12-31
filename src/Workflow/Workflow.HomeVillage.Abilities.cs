@@ -124,7 +124,7 @@ internal sealed partial class HomeVillageWorkflow
             {
                 if (heroes.MissingSlotLogged.Add(heroIndex))
                 {
-                    ctx.Logger.Debug($"hero={heroKey} slot=not_found action=skip_health_check");
+                    ctx.Logger.Debug($"Hero slot not found hero={heroKey} action=skipHealthCheck");
                 }
                 continue;
             }
@@ -164,7 +164,7 @@ internal sealed partial class HomeVillageWorkflow
             if (tapOutcome != BattleOptionsOutcome.None)
             {
                 ctx.Logger.Debug(
-                    $"hero={heroKey} outcome={tapOutcome}; keeping health check armed"
+                    $"Hero ability interrupted hero={heroKey} outcome={tapOutcome}; keeping check armed"
                 );
                 anyIntercepted = true;
                 heroFrame = null;
@@ -239,7 +239,7 @@ internal sealed partial class HomeVillageWorkflow
 
             if (slotCenter is null)
             {
-                ctx.Logger.Debug($"hero={troopKey} slot=not_found action=skip_scripted_ability");
+                ctx.Logger.Debug($"Hero slot not found hero={troopKey} action=skipScriptedAbility");
                 break;
             }
 
@@ -280,7 +280,7 @@ internal sealed partial class HomeVillageWorkflow
             var popupElapsedMs = (int)
                 Stopwatch.GetElapsedTime(popupStartedAt!.Value).TotalMilliseconds;
             ctx.Logger.Debug(
-                $"hero={troopKey} scripted ability blocked outcome={tapOutcome} elapsedMs={popupElapsedMs} limitMs={AppConstants.Timeout3Ms}; retrying"
+                $"Scripted hero ability blocked hero={troopKey} outcome={tapOutcome} elapsedMs={popupElapsedMs} limitMs={AppConstants.Timeout3Ms}; retrying"
             );
         }
 
@@ -292,8 +292,9 @@ internal sealed partial class HomeVillageWorkflow
         if (!abilityActivated && HasPopupRetryTimedOut(popupStartedAt))
         {
             ctx.Logger.Warn(
-                $"Gave up triggering {troopKey} scripted ability after {AppConstants.Timeout3Ms / 1000}s of Battle Options interruptions"
+                $"Gave up triggering {troopKey} scripted ability after Battle Options interruptions"
             );
+            ctx.Logger.Debug($"limit={AppConstants.Timeout3Ms / 1000}s");
         }
 
         if (heroIndex == CsvHeroDeployment.WardenIndex)
@@ -429,7 +430,7 @@ internal sealed partial class HomeVillageWorkflow
             {
                 battle.Heroes.CachedSlotFallbacks[heroKey] = entry;
                 ctx.Logger.Debug(
-                    $"hero={heroKey} usingCachedSlot=({slotCenter.Value.X},{slotCenter.Value.Y}) page={currentPage}"
+                    $"Using cached hero slot hero={heroKey} center=({slotCenter.Value.X},{slotCenter.Value.Y}) page={currentPage}"
                 );
             }
         }
@@ -486,8 +487,9 @@ internal sealed partial class HomeVillageWorkflow
                 if (logPauseOnExhaustion)
                 {
                     ctx.Logger.Warn(
-                        $"Paused hero health checks after {AppConstants.Timeout3Ms / 1000}s of Battle Options interruptions"
+                        "Paused hero health checks due to repeated Battle Options interruptions"
                     );
+                    ctx.Logger.Debug($"limit={AppConstants.Timeout3Ms / 1000}s");
                 }
                 return (null, false, popupStartedAt);
             }

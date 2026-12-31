@@ -42,8 +42,9 @@ internal sealed class BlueStacksLauncher(
                 attached = false;
                 if (!File.Exists(config.EmulatorPath))
                 {
-                    logger.Error(
-                        $"BlueStacks executable not found path='{config.EmulatorPath}' instance='{config.EmulatorInstance}'; fix EmulatorPath in config.ini"
+                    logger.Error($"BlueStacks executable not found: '{config.EmulatorPath}'");
+                    logger.Debug(
+                        $"instance='{config.EmulatorInstance}' hint='fix EmulatorPath in config.ini'"
                     );
                     return false;
                 }
@@ -77,7 +78,7 @@ internal sealed class BlueStacksLauncher(
 
         // Disable Android window, transition, and animator scales once per launch/attach so guest UI
         // transitions avoid extra CPU/GPU work across concurrent instances.
-        logger.Debug($"Disabling Android system animations instance='{config.EmulatorInstance}'");
+        logger.Debug("Disabling Android system animations");
         await device
             .ShellAsync(
                 "settings put global window_animation_scale 0; "
@@ -140,7 +141,7 @@ internal sealed class BlueStacksLauncher(
             return false;
         }
 
-        logger.Debug($"sys.boot_completed=1 elapsed={timer.Elapsed.TotalSeconds:0.0}s");
+        logger.Debug($"Android boot completed elapsed={timer.Elapsed.TotalSeconds:0.0}s");
         return true;
     }
 
@@ -159,9 +160,8 @@ internal sealed class BlueStacksLauncher(
 
             if (width < 2 || height < 2)
             {
-                logger.Error(
-                    $"Invalid emulator client size instance='{config.EmulatorInstance}' size={width}x{height} (expected >= 2x2); aborting startup"
-                );
+                logger.Error($"Invalid emulator client size {width}x{height} (expected >= 2x2)");
+                logger.Debug($"instance='{config.EmulatorInstance}' action=abortStartup");
                 return false;
             }
 
@@ -180,14 +180,16 @@ internal sealed class BlueStacksLauncher(
                 break;
             }
 
-            logger.Warn(
-                $"Display verification failed elapsed={timer.Elapsed.TotalSeconds:0.0}s/{AppConstants.Timeout5Ms / 1000}s client={width}x{height} expected={AppConstants.ScreenWidth}x{AppConstants.ScreenHeight}; rebooting instance to apply settings"
+            logger.Warn($"Display verification failed ({width}x{height}); rebooting instance");
+            logger.Debug(
+                $"expected={AppConstants.ScreenWidth}x{AppConstants.ScreenHeight} elapsed={timer.Elapsed.TotalSeconds:0.0}s/{AppConstants.Timeout5Ms / 1000}s"
             );
             if (!File.Exists(config.EmulatorPath))
             {
                 logger.Error(
-                    $"BlueStacks executable not found path='{config.EmulatorPath}' instance='{config.EmulatorInstance}'; cannot reboot emulator"
+                    $"BlueStacks executable not found for reboot: '{config.EmulatorPath}'"
                 );
+                logger.Debug($"instance='{config.EmulatorInstance}'");
                 return false;
             }
             if (!await RebootSetScreenAsync(cancellationToken).ConfigureAwait(false))
@@ -205,7 +207,10 @@ internal sealed class BlueStacksLauncher(
         }
 
         logger.Error(
-            $"Failed to reach target resolution {AppConstants.ScreenWidth}x{AppConstants.ScreenHeight} within {AppConstants.Timeout5Ms / 1000}s lastSize={lastWidth}x{lastHeight} instance='{config.EmulatorInstance}'; game was not started"
+            $"Failed to reach target resolution {AppConstants.ScreenWidth}x{AppConstants.ScreenHeight}"
+        );
+        logger.Debug(
+            $"lastSize={lastWidth}x{lastHeight} elapsed={timer.Elapsed.TotalSeconds:0.0}s limit={AppConstants.Timeout5Ms / 1000}s instance='{config.EmulatorInstance}'"
         );
         return false;
     }
@@ -265,9 +270,8 @@ internal sealed class BlueStacksLauncher(
                             var exitCode = launchedProcess.ExitCode;
                             if (exitCode != 0)
                             {
-                                logger.Error(
-                                    $"BlueStacks launcher exited with error instance='{config.EmulatorInstance}' exit={exitCode}"
-                                );
+                                logger.Error($"BlueStacks launcher exited with code {exitCode}");
+                                logger.Debug($"instance='{config.EmulatorInstance}'");
                                 exitedWithError = true;
                                 return Task.FromResult(true);
                             }
@@ -276,8 +280,9 @@ internal sealed class BlueStacksLauncher(
                             {
                                 warnedEarlyExit = true;
                                 logger.Warn(
-                                    $"BlueStacks launcher exited early (exit=0) before window appeared instance='{config.EmulatorInstance}'; continuing to wait up to {AppConstants.Timeout5Ms / 1000}s"
+                                    "BlueStacks launcher exited early (exit=0) before window appeared; continuing to wait"
                                 );
+                                logger.Debug($"timeoutMs={AppConstants.Timeout5Ms}");
                             }
                         }
 
@@ -294,14 +299,12 @@ internal sealed class BlueStacksLauncher(
                 try
                 {
                     var pids = BlueStacksWindow.FindInstanceProcessIds(config.EmulatorInstance);
-                    logger.Debug(
-                        $"Window wait timeout snapshot instance='{config.EmulatorInstance}' matchingPids=[{string.Join(", ", pids)}]"
-                    );
+                    logger.Debug($"matchingPids=[{string.Join(", ", pids)}]");
                 }
                 catch (Exception ex)
                 {
                     logger.Debug(
-                        $"Could not enumerate BlueStacks processes on timeout err='{ex.GetType().Name}: {ex.Message}'"
+                        $"Could not enumerate BlueStacks processes err='{ex.GetType().Name}: {ex.Message}'"
                     );
                 }
                 return false;
@@ -401,7 +404,7 @@ internal sealed class BlueStacksLauncher(
                 launchedProcess.ProcessId
             );
             logger.Info($"Connected to BlueStacks instance '{config.EmulatorInstance}'");
-            logger.Debug($"Window and ADB ready elapsed={timer.Elapsed.TotalSeconds:0.0}s");
+            logger.Debug($"windowAndAdbReady elapsed={timer.Elapsed.TotalSeconds:0.0}s");
             return true;
         }
         finally
@@ -427,8 +430,9 @@ internal sealed class BlueStacksLauncher(
         {
             if (timer.ElapsedMilliseconds >= timeoutMs)
             {
-                logger.Error(
-                    $"Timed out waiting for {description} elapsed={timer.Elapsed.TotalSeconds:0.0}s limit={timeoutMs / 1000.0:0.0}s"
+                logger.Error($"Timed out waiting for {description}");
+                logger.Debug(
+                    $"elapsed={timer.Elapsed.TotalSeconds:0.0}s limit={timeoutMs / 1000.0:0.0}s"
                 );
                 return false;
             }
@@ -470,7 +474,7 @@ internal sealed class BlueStacksLauncher(
         {
             cancellationToken.ThrowIfCancellationRequested();
             logger.Debug(
-                $"{label} not ready yet instance='{config.EmulatorInstance}' elapsed={timer.Elapsed.TotalSeconds:0.0}s err='{ex.Message}'; retrying"
+                $"{label} not ready elapsed={timer.Elapsed.TotalSeconds:0.0}s err='{ex.Message}'"
             );
             return false;
         }
@@ -484,9 +488,7 @@ internal sealed class BlueStacksLauncher(
 
     private async Task ConfigureWindowManagerAsync(CancellationToken cancellationToken)
     {
-        logger.Debug(
-            $"Resetting Android wm size, setting density={AppConstants.DisplayDpi} font_scale=1.0"
-        );
+        logger.Debug($"Resetting Android wm size density={AppConstants.DisplayDpi} fontScale=1.0");
         await device
             .ShellAsync(
                 $"wm size reset; wm density {AppConstants.DisplayDpi}; settings put system font_scale 1.0",
@@ -532,7 +534,7 @@ internal sealed class BlueStacksLauncher(
         }
 
         logger.Debug(
-            $"Target pids=[{string.Join(", ", processIds)}] killed={killed} alreadyExited={alreadyExited}"
+            $"pids=[{string.Join(", ", processIds)}] killed={killed} alreadyExited={alreadyExited}"
         );
         BlueStacksWindow.InvalidateProcessCache(config.EmulatorInstance);
     }

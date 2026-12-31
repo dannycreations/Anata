@@ -73,7 +73,6 @@ internal sealed class StatsView : TabPage
         root.RowStyles.Add(new RowStyle(SizeType.Absolute, baseHeight));
 
         var hint = ClassicTheme.MakeLabel(
-            _tips,
             "Session stats for the selected profile (resets on Start; gains include bonus)."
         );
         hint.AutoSize = false;
@@ -224,7 +223,7 @@ internal sealed class StatsView : TabPage
         out Label skippedValue
     )
     {
-        var group = ClassicTheme.MakeGroupBox(_tips, "Session");
+        var group = ClassicTheme.MakeGroupBox("Session");
         group.Dock = DockStyle.Fill;
         group.Margin = margin;
 
@@ -243,27 +242,15 @@ internal sealed class StatsView : TabPage
 
         AttachRowDividers(table);
 
-        elapsedValue = AddKeyValueRow(
-            table,
-            row: 0,
-            "Elapsed",
-            "Elapsed time of the current or most recent run.",
-            isLastRow: false
-        );
+        elapsedValue = AddKeyValueRow(table, row: 0, "Elapsed", isLastRow: false);
         attackedValue = AddKeyValueRow(
             table,
             row: 1,
             "Attacked",
-            "Home Village attacks recorded in this run.",
-            isLastRow: false
+            isLastRow: false,
+            "Completed Home Village attacks (Builder Base battles are not counted)."
         );
-        skippedValue = AddKeyValueRow(
-            table,
-            row: 2,
-            "Skipped",
-            "Bases skipped during Home Village matchmaking.",
-            isLastRow: true
-        );
+        skippedValue = AddKeyValueRow(table, row: 2, "Skipped", isLastRow: true);
 
         group.Controls.Add(table);
         return group;
@@ -279,7 +266,7 @@ internal sealed class StatsView : TabPage
         out Label threeStarsValue
     )
     {
-        var group = ClassicTheme.MakeGroupBox(_tips, "Results");
+        var group = ClassicTheme.MakeGroupBox("Results");
         group.Dock = DockStyle.Fill;
         group.Margin = margin;
 
@@ -305,7 +292,7 @@ internal sealed class StatsView : TabPage
             captionRow: 0,
             columnSpan: 2,
             "Win rate",
-            "Percentage of recorded attacks that earned at least 1 star."
+            "Attacks that earned 1 or more stars."
         );
         avgDestructionValue = AddResultsMetric(
             grid,
@@ -313,40 +300,12 @@ internal sealed class StatsView : TabPage
             captionRow: 0,
             columnSpan: 2,
             "Avg destruction",
-            "Average destruction percentage across recorded attacks with readable damage."
+            "Average across attacks where destruction % was readable."
         );
-        zeroStarsValue = AddResultsMetric(
-            grid,
-            column: 0,
-            captionRow: 2,
-            columnSpan: 1,
-            "0*",
-            "Attacks ending with 0 stars."
-        );
-        oneStarValue = AddResultsMetric(
-            grid,
-            column: 1,
-            captionRow: 2,
-            columnSpan: 1,
-            "1*",
-            "Attacks ending with 1 star."
-        );
-        twoStarsValue = AddResultsMetric(
-            grid,
-            column: 2,
-            captionRow: 2,
-            columnSpan: 1,
-            "2*",
-            "Attacks ending with 2 stars."
-        );
-        threeStarsValue = AddResultsMetric(
-            grid,
-            column: 3,
-            captionRow: 2,
-            columnSpan: 1,
-            "3*",
-            "Attacks ending with 3 stars."
-        );
+        zeroStarsValue = AddResultsMetric(grid, column: 0, captionRow: 2, columnSpan: 1, "0*");
+        oneStarValue = AddResultsMetric(grid, column: 1, captionRow: 2, columnSpan: 1, "1*");
+        twoStarsValue = AddResultsMetric(grid, column: 2, captionRow: 2, columnSpan: 1, "2*");
+        threeStarsValue = AddResultsMetric(grid, column: 3, captionRow: 2, columnSpan: 1, "3*");
 
         group.Controls.Add(grid);
         return group;
@@ -356,8 +315,8 @@ internal sealed class StatsView : TabPage
         TableLayoutPanel table,
         int row,
         string labelText,
-        string tip,
-        bool isLastRow
+        bool isLastRow,
+        string? tip = null
     )
     {
         var margin = RowMargin(isLastRow);
@@ -384,7 +343,7 @@ internal sealed class StatsView : TabPage
         int captionRow,
         int columnSpan,
         string caption,
-        string tip
+        string? tip = null
     )
     {
         var margin =
@@ -430,7 +389,7 @@ internal sealed class StatsView : TabPage
         out ResourceRow gainPerHour
     )
     {
-        var group = ClassicTheme.MakeGroupBox(_tips, "Loot");
+        var group = ClassicTheme.MakeGroupBox("Loot");
         group.Dock = DockStyle.Fill;
         group.Margin = margin;
 
@@ -441,44 +400,26 @@ internal sealed class StatsView : TabPage
             table,
             row: 1,
             "Started with",
-            "Village resources read before the first attack of this run.",
-            isLastRow: false
+            isLastRow: false,
+            "Village resources read before the first attack of the run."
         );
-        totalGain = AddResourceRow(
-            table,
-            row: 2,
-            "Total gain",
-            "Cumulative loot gained (raid loot + bonus) across all attacks in this run.",
-            isLastRow: false
-        );
+        totalGain = AddResourceRow(table, row: 2, "Total gain", isLastRow: false);
         bonusGain = AddResourceRow(
             table,
             row: 3,
             "Bonus gain",
-            "Cumulative league bonus loot included in total gain.",
-            isLastRow: false
+            isLastRow: false,
+            "League bonus loot (already included in 'Total gain')."
         );
-        avgGain = AddResourceRow(
-            table,
-            row: 4,
-            "Avg gain",
-            "Average gain per attack (loot + bonus) across recorded attacks.",
-            isLastRow: false
-        );
+        avgGain = AddResourceRow(table, row: 4, "Avg gain", isLastRow: false);
         topGain = AddResourceRow(
             table,
             row: 5,
             "Top gain",
-            "Highest single-attack gain (loot + bonus) for each resource.",
-            isLastRow: false
+            isLastRow: false,
+            "Highest single-attack gain for each resource independently."
         );
-        gainPerHour = AddResourceRow(
-            table,
-            row: 6,
-            "Gain per hour",
-            "Projected hourly rate based on total gain and elapsed time (available after 1 second).",
-            isLastRow: true
-        );
+        gainPerHour = AddResourceRow(table, row: 6, "Gain per hour", isLastRow: true);
 
         group.Controls.Add(table);
         return group;
@@ -492,7 +433,7 @@ internal sealed class StatsView : TabPage
         out ResourceRow liveBaseGain
     )
     {
-        var group = ClassicTheme.MakeGroupBox(_tips, "Base gain");
+        var group = ClassicTheme.MakeGroupBox("Base gain");
         group.Dock = DockStyle.Fill;
         group.Margin = margin;
 
@@ -503,20 +444,8 @@ internal sealed class StatsView : TabPage
         );
         AddHeaderRow(table, "", "Attacked", "Gold", "Elixir", "Dark Elixir");
 
-        (deadBaseAttacked, deadBaseGain) = AddBaseRow(
-            table,
-            row: 1,
-            "Dead base",
-            "Attacks and total gained loot (loot + bonus) on bases matched as Dead Base.",
-            isLastRow: false
-        );
-        (liveBaseAttacked, liveBaseGain) = AddBaseRow(
-            table,
-            row: 2,
-            "Live base",
-            "Attacks and total gained loot (loot + bonus) on bases matched as Live Base.",
-            isLastRow: true
-        );
+        (deadBaseAttacked, deadBaseGain) = AddBaseRow(table, row: 1, "Dead base", isLastRow: false);
+        (liveBaseAttacked, liveBaseGain) = AddBaseRow(table, row: 2, "Live base", isLastRow: true);
 
         group.Controls.Add(table);
         return group;
@@ -587,8 +516,7 @@ internal sealed class StatsView : TabPage
                     padding,
                     ClassicTheme.MutedText,
                     ClassicTheme.SubtleSurface,
-                    font: null,
-                    tip: null
+                    font: null
                 ),
                 col,
                 0
@@ -600,8 +528,8 @@ internal sealed class StatsView : TabPage
         TableLayoutPanel table,
         int row,
         string labelText,
-        string tip,
-        bool isLastRow
+        bool isLastRow,
+        string? tip = null
     )
     {
         var margin = RowMargin(isLastRow);
@@ -628,7 +556,6 @@ internal sealed class StatsView : TabPage
         TableLayoutPanel table,
         int row,
         string labelText,
-        string tip,
         bool isLastRow
     )
     {
@@ -642,17 +569,16 @@ internal sealed class StatsView : TabPage
                 padding,
                 foreColor: null,
                 ClassicTheme.Face,
-                font: null,
-                tip
+                font: null
             ),
             0,
             row
         );
 
-        var attacked = MakeValueCell(margin, padding, tip);
+        var attacked = MakeValueCell(margin, padding);
         table.Controls.Add(attacked, 1, row);
 
-        var gain = AddResourceCells(table, row, startColumn: 2, margin, padding, tip);
+        var gain = AddResourceCells(table, row, startColumn: 2, margin, padding);
         return (attacked, gain);
     }
 
@@ -662,7 +588,7 @@ internal sealed class StatsView : TabPage
         int startColumn,
         Padding margin,
         Padding padding,
-        string tip
+        string? tip = null
     )
     {
         var gold = MakeValueCell(margin, padding, tip);
@@ -674,7 +600,7 @@ internal sealed class StatsView : TabPage
         return new ResourceRow(gold, elixir, darkElixir);
     }
 
-    private Label MakeValueCell(Padding margin, Padding padding, string tip) =>
+    private Label MakeValueCell(Padding margin, Padding padding, string? tip = null) =>
         MakeCell(
             "-",
             ContentAlignment.MiddleRight,
@@ -694,10 +620,10 @@ internal sealed class StatsView : TabPage
         Color? foreColor,
         Color? backColor,
         Font? font,
-        string? tip
+        string? tip = null
     )
     {
-        var label = ClassicTheme.MakeLabel(_tips, text, tip);
+        var label = ClassicTheme.MakeLabel(text);
         label.AutoSize = false;
         label.AutoEllipsis = true;
         label.Dock = DockStyle.Fill;
@@ -717,6 +643,11 @@ internal sealed class StatsView : TabPage
         if (font is not null)
         {
             label.Font = font;
+        }
+
+        if (tip is not null)
+        {
+            _tips.SetToolTip(label, tip);
         }
 
         return label;

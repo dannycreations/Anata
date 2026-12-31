@@ -14,15 +14,11 @@ internal static class ObstacleHandler
 
     private static readonly SimpleModalRule[] FatalRules =
     [
-        new(
-            nameof(ScreenCatalog.ErrorDialog),
-            ScreenCatalog.ErrorDialog,
-            "ErrorDialog detected; restarting the game"
-        ),
+        new(nameof(ScreenCatalog.ErrorDialog), ScreenCatalog.ErrorDialog, "ErrorDialog detected"),
         new(
             nameof(ScreenCatalog.UnableToAttackVillage),
             ScreenCatalog.UnableToAttackVillage,
-            "UnableToAttackVillage banner detected; restarting the game"
+            "UnableToAttackVillage banner detected"
         ),
     ];
 
@@ -84,7 +80,6 @@ internal static class ObstacleHandler
                     ctx => Vision.MatchPixels(ctx.Frame, rule.Spec),
                     async (ctx, ct) =>
                     {
-                        ctx.Logger.Warn(rule.LogMessage);
                         await ctx.RestartGameAsync(rule.LogMessage, ct).ConfigureAwait(false);
                         return 0;
                     }

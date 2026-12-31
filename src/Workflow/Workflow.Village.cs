@@ -233,6 +233,7 @@ internal sealed class VillageHandler(ElixirCartHandler elixirCart)
 
         if (!_initialZoomDone)
         {
+            ctx.Logger.Debug("Performing initial village zoom-out");
             await ctx.ZoomOutAsync(cancellationToken).ConfigureAwait(false);
             _initialZoomDone = true;
             return 0;
@@ -268,6 +269,9 @@ internal sealed class VillageHandler(ElixirCartHandler elixirCart)
         _missingBattleButtonTimer ??= Stopwatch.StartNew();
         if (_missingBattleButtonTimer.ElapsedMilliseconds >= AppConstants.Timeout5Ms)
         {
+            ctx.Logger.Debug(
+                $"missingElapsed={_missingBattleButtonTimer.Elapsed.TotalSeconds:0.0}s limit={AppConstants.Timeout5Ms / 1000}s"
+            );
             _missingBattleButtonTimer = null;
             await ctx.RestartGameAsync(
                     "Battle button not found on village screen",
@@ -298,8 +302,9 @@ internal sealed class VillageHandler(ElixirCartHandler elixirCart)
 
         if (waitResult == BoatWaitResult.Exhausted)
         {
-            ctx.Logger.Warn(
-                $"Failed to switch from {source} to {destination} within {AppConstants.Timeout2Ms / 1000}s"
+            ctx.Logger.Warn($"Failed to switch from {source} to {destination}");
+            ctx.Logger.Debug(
+                $"limit={AppConstants.Timeout2Ms / 1000}s retryDelayMs={AppConstants.Delay3Ms}"
             );
             return AppConstants.Delay3Ms;
         }
@@ -309,8 +314,9 @@ internal sealed class VillageHandler(ElixirCartHandler elixirCart)
             var elapsedSeconds = Stopwatch
                 .GetElapsedTime(_switchStartedAt!.Value, nowTicks)
                 .TotalSeconds;
-            ctx.Logger.Warn(
-                $"Did not detect {destination} after tapping boat elapsed={elapsedSeconds:0.0}s/{AppConstants.Timeout2Ms / 1000}s timeoutMs={AppConstants.TimeoutMs}; retrying"
+            ctx.Logger.Warn($"Did not detect {destination} after tapping boat; retrying");
+            ctx.Logger.Debug(
+                $"elapsed={elapsedSeconds:0.0}s/{AppConstants.Timeout2Ms / 1000}s waitTimeoutMs={AppConstants.TimeoutMs}"
             );
         }
 
@@ -348,18 +354,16 @@ internal sealed class VillageHandler(ElixirCartHandler elixirCart)
         var failureTicks = Stopwatch.GetTimestamp();
         if (RecordSwitchFailure(failureTicks) == BoatWaitResult.Exhausted)
         {
-            ctx.Logger.Warn(
-                $"Failed to switch from {source} to {destination} within {AppConstants.Timeout2Ms / 1000}s"
-            );
+            ctx.Logger.Warn($"Boat not found in {source}; switch timed out");
+            ctx.Logger.Debug($"limit={AppConstants.Timeout2Ms / 1000}s");
             return AppConstants.Delay3Ms;
         }
 
         var missingElapsedSeconds = Stopwatch
             .GetElapsedTime(_switchStartedAt!.Value, failureTicks)
             .TotalSeconds;
-        ctx.Logger.Warn(
-            $"Boat template not found in {source} elapsed={missingElapsedSeconds:0.0}s/{AppConstants.Timeout2Ms / 1000}s; retrying"
-        );
+        ctx.Logger.Warn($"Boat not found in {source}; retrying");
+        ctx.Logger.Debug($"elapsed={missingElapsedSeconds:0.0}s/{AppConstants.Timeout2Ms / 1000}s");
         return AppConstants.DelayMs;
     }
 
@@ -404,9 +408,9 @@ internal sealed class VillageHandler(ElixirCartHandler elixirCart)
 
         var targetX = tunnel.X + Random.Shared.Next(offset.X, offset.Right);
         var targetY = tunnel.Y + Random.Shared.Next(offset.Y, offset.Bottom);
-        ctx.Logger.Info("Exiting Builder Base cavern to main area");
+        ctx.Logger.Info("Exiting Builder Base cavern");
         ctx.Logger.Debug(
-            $"tunnel={tunnelKind} match=({tunnel.X},{tunnel.Y}) tap=({targetX},{targetY}) offsetRect={offset.X},{offset.Y},{offset.Width}x{offset.Height} settleMs={AppConstants.Delay4Ms}"
+            $"tunnel={tunnelKind} match=({tunnel.X},{tunnel.Y}) tap=({targetX},{targetY}) offset=({offset.X},{offset.Y},{offset.Width}x{offset.Height}) settleMs={AppConstants.Delay4Ms}"
         );
         await ctx
             .Device.TapAsync(targetX, targetY, AppConstants.DelayMs, cancellationToken)

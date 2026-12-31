@@ -108,7 +108,7 @@ internal sealed partial class HomeVillageWorkflow
         ctx.Logger.Info("Started Home Village matchmaking");
         if (_findUnavailableTimer is { } timer)
         {
-            ctx.Logger.Debug($"Find button became available elapsedMs={timer.ElapsedMilliseconds}");
+            ctx.Logger.Debug($"Find button cooldown elapsedMs={timer.ElapsedMilliseconds}");
         }
         ResetFindUnavailable();
         ResetMatchmakingWait();
@@ -309,7 +309,7 @@ internal sealed partial class HomeVillageWorkflow
             if (_waitReason is not null)
             {
                 ctx.Logger.Debug(
-                    $"waitState '{_waitReason}' -> '{reason}' elapsed={_waitTimer.Elapsed.TotalSeconds:0.0}s"
+                    $"Scouting wait '{_waitReason}' -> '{reason}' elapsed={_waitTimer.Elapsed.TotalSeconds:0.0}s"
                 );
             }
 
@@ -320,16 +320,17 @@ internal sealed partial class HomeVillageWorkflow
         if (elapsedMs - _lastWaitLogMs >= AppConstants.TimeoutMs)
         {
             _lastWaitLogMs = elapsedMs;
-            ctx.Logger.Info(
-                $"Still waiting for battle screen: {reason} ({elapsedMs / 1000.0:0.0}s)"
-            );
+            ctx.Logger.Info($"Waiting for battle screen: {reason} ({elapsedMs / 1000.0:0.0}s)");
         }
 
         if (elapsedMs >= AppConstants.Timeout5Ms)
         {
             ResetMatchmakingWait();
+            ctx.Logger.Debug(
+                $"state='{reason}' elapsed={elapsedMs / 1000.0:0.0}s limit={AppConstants.Timeout5Ms / 1000}s"
+            );
             await ctx.RestartGameAsync(
-                    $"Timed out waiting for Home Village battle screen state='{reason}' elapsed={elapsedMs / 1000.0:0.0}s limit={AppConstants.Timeout5Ms / 1000}s",
+                    "Timed out waiting for Home Village battle screen",
                     cancellationToken
                 )
                 .ConfigureAwait(false);

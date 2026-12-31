@@ -171,9 +171,8 @@ internal sealed partial class HomeVillageWorkflow(BattleOptionsHandler battleOpt
                 ) >= AppConstants.Timeout3Ms
             )
             {
-                ctx.Logger.Warn(
-                    $"Timed out returning to Home Village limit={AppConstants.Timeout3Ms / 1000}s"
-                );
+                ctx.Logger.Warn("Timed out returning to Home Village; clearing battle state");
+                ctx.Logger.Debug($"limit={AppConstants.Timeout3Ms / 1000}s");
                 ResetBattle();
                 _battleOptions.State.Reset();
             }
@@ -274,7 +273,7 @@ internal sealed partial class HomeVillageWorkflow(BattleOptionsHandler battleOpt
         }
         else if (!IsBattleAborted(ctx, battle, cancellationToken))
         {
-            ctx.Logger.Warn("Initial attack bar scan failed; continuing with empty bar snapshot");
+            ctx.Logger.Warn("Initial attack bar scan failed; continuing with empty bar");
         }
     }
 
@@ -291,7 +290,7 @@ internal sealed partial class HomeVillageWorkflow(BattleOptionsHandler battleOpt
         if (!File.Exists(scriptPath))
         {
             ctx.Logger.Warn(
-                $"Attack script not found path='{scriptPath}'; running without deployment steps"
+                $"Attack script not found: '{scriptPath}'; running without deployment steps"
             );
             return CsvAttackScript.Empty;
         }
@@ -305,7 +304,7 @@ internal sealed partial class HomeVillageWorkflow(BattleOptionsHandler battleOpt
         {
             ctx.Logger.Info($"Loaded attack script '{Path.GetFileName(scriptPath)}'");
             ctx.Logger.Debug(
-                $"path='{scriptPath}' makeVectors={script.Points.Count} steps={script.Steps.Count} trainEntries={script.Train.Count} sideRows={script.SidePlan.Count} needsTH={script.NeedsTownHall} needsWall={script.NeedsWall}"
+                $"path='{scriptPath}' vectors={script.Points.Count} steps={script.Steps.Count} train={script.Train.Count} sideRows={script.SidePlan.Count} needsTH={script.NeedsTownHall} needsWall={script.NeedsWall}"
             );
         }
 
@@ -328,11 +327,16 @@ internal sealed partial class HomeVillageWorkflow(BattleOptionsHandler battleOpt
                 frame,
                 cancellationToken
             );
-            ctx.Logger.Debug(
-                townHallMatch is not null
-                    ? $"townHall=({townHallMatch.Center.X},{townHallMatch.Center.Y}) score={townHallMatch.Score:0.00}"
-                    : "townHall=not_found (required by script)"
-            );
+            if (townHallMatch is not null)
+            {
+                ctx.Logger.Debug(
+                    $"Town Hall matched center=({townHallMatch.Center.X},{townHallMatch.Center.Y}) score={townHallMatch.Score:0.00}"
+                );
+            }
+            else
+            {
+                ctx.Logger.Warn("Town Hall not detected (required by script)");
+            }
         }
 
         var townHallCenter = townHallMatch?.Center ?? Point.Empty;
@@ -535,14 +539,13 @@ internal sealed partial class HomeVillageWorkflow(BattleOptionsHandler battleOpt
             {
                 monitor.InvalidSinceMs = battleElapsedMs;
                 ctx.Logger.Debug(
-                    $"Loot OCR turned invalid goldValid={gold.HasValue} elixirValid={elixir.HasValue} darkPresent={monitor.DarkPresent} darkValid={dark.HasValue}; timeout={AppConstants.Timeout5Ms / 1000}s"
+                    $"Loot OCR became invalid gold={gold.HasValue} elixir={elixir.HasValue} darkPresent={monitor.DarkPresent} dark={dark.HasValue} limit={AppConstants.Timeout5Ms / 1000}s"
                 );
             }
             else if (battleElapsedMs - monitor.InvalidSinceMs.Value >= AppConstants.Timeout5Ms)
             {
-                ctx.Logger.Warn(
-                    $"Resource OCR remained unreadable for {AppConstants.Timeout5Ms / 1000}s; ending battle"
-                );
+                ctx.Logger.Warn("Resource OCR stayed unreadable past timeout; ending battle");
+                ctx.Logger.Debug($"limit={AppConstants.Timeout5Ms / 1000}s");
                 battle.EarlyEndRequested = true;
                 ctx.SurrenderRequested = true;
                 return 0;
@@ -551,7 +554,7 @@ internal sealed partial class HomeVillageWorkflow(BattleOptionsHandler battleOpt
         else if (monitor.InvalidSinceMs is not null)
         {
             ctx.Logger.Debug(
-                $"Loot OCR recovered after {(battleElapsedMs - monitor.InvalidSinceMs.Value) / 1000.0:0.0}s"
+                $"Loot OCR recovered elapsed={(battleElapsedMs - monitor.InvalidSinceMs.Value) / 1000.0:0.0}s"
             );
             monitor.InvalidSinceMs = null;
         }
@@ -581,7 +584,7 @@ internal sealed partial class HomeVillageWorkflow(BattleOptionsHandler battleOpt
         if (damageReset || lootReset)
         {
             ctx.Logger.Debug(
-                $"{(damageReset ? "damage_changed" : "loot_changed")} {FormatMonitorStatus(monitor.WaitMs, battleElapsedMs - monitor.WaitStartMs, monitor.Gold, monitor.Elixir, monitor.Dark, monitor.Damage)}"
+                $"{(damageReset ? "damageChanged" : "lootChanged")} {FormatMonitorStatus(monitor.WaitMs, battleElapsedMs - monitor.WaitStartMs, monitor.Gold, monitor.Elixir, monitor.Dark, monitor.Damage)}"
             );
             (monitor.WaitMs, monitor.WaitReason) = SelectMonitorWaitWindow(
                 ctx,
@@ -676,12 +679,12 @@ internal sealed partial class HomeVillageWorkflow(BattleOptionsHandler battleOpt
     {
         if (damage.HasValue && ctx.Config.StopAtkPctNoChangeEnable)
         {
-            return (ctx.Config.StopAtkPctNoChangeTime * 1000L, "No damage change");
+            return (ctx.Config.StopAtkPctNoChangeTime * 1000L, "no damage change");
         }
 
         if (ctx.Config.StopAtkNoLootEnable)
         {
-            return (ctx.Config.StopAtkNoLootTime * 1000L, "No loot change");
+            return (ctx.Config.StopAtkNoLootTime * 1000L, "no loot change");
         }
 
         return (Math.Max(0L, AppConstants.Timeout6Ms - battleElapsedMs), string.Empty);

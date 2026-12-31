@@ -74,7 +74,7 @@ internal sealed class ProfileView : UserControl
         BackColor = ClassicTheme.Face;
         DoubleBuffered = true;
 
-        GroupBox group = ClassicTheme.MakeGroupBox(_tips, "Profiles");
+        GroupBox group = ClassicTheme.MakeGroupBox("Profiles");
         group.Dock = DockStyle.Fill;
 
         var listHost = ClassicTheme.MakePanel();
@@ -91,9 +91,8 @@ internal sealed class ProfileView : UserControl
         };
         _tips.SetToolTip(
             _list,
-            "Row background is the live run state: green running, yellow paused, "
-                + "amber stopping, red failed, white stopped. Text shows the emulator instance. "
-                + "Double-click starts a stopped profile."
+            "Green: running, Yellow: paused, Amber: stopping, Red: failed, White: stopped.\n"
+                + "Shows 'name (instance)'. Double-click a stopped profile to start it."
         );
         _list.DrawItem += (_, e) => DrawRow(e);
         _list.SelectedIndexChanged += (_, _) =>
@@ -117,27 +116,19 @@ internal sealed class ProfileView : UserControl
         buttonBar.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
         buttonBar.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
 
-        Button newButton = ClassicTheme.MakeButton(_tips, "New", "Create a new profile.");
+        Button newButton = ClassicTheme.MakeButton("New");
         newButton.Dock = DockStyle.Fill;
         newButton.Margin = new Padding(0, 0, 2, 0);
         newButton.Click += (_, _) => NewRequested?.Invoke(this, EventArgs.Empty);
         buttonBar.Controls.Add(newButton, 0, 0);
 
-        Button refreshButton = ClassicTheme.MakeButton(
-            _tips,
-            "Refresh",
-            "Reload the profile list from disk."
-        );
+        Button refreshButton = ClassicTheme.MakeButton("Refresh");
         refreshButton.Dock = DockStyle.Fill;
         refreshButton.Margin = new Padding(2, 0, 2, 0);
         refreshButton.Click += (_, _) => RefreshRequested?.Invoke(this, EventArgs.Empty);
         buttonBar.Controls.Add(refreshButton, 1, 0);
 
-        Button openFolderButton = ClassicTheme.MakeButton(
-            _tips,
-            "Open Folder",
-            "Open the selected profile's folder."
-        );
+        Button openFolderButton = ClassicTheme.MakeButton("Open Folder");
         openFolderButton.Dock = DockStyle.Fill;
         openFolderButton.Margin = new Padding(2, 0, 0, 0);
         openFolderButton.Click += (_, _) => OpenFolderRequested?.Invoke(this, EventArgs.Empty);
@@ -342,32 +333,29 @@ internal sealed class CreateProfileDialog : Form
         Font = ClassicTheme.UiFont;
         AutoScaleMode = AutoScaleMode.Font;
 
-        var prompt = ClassicTheme.MakeLabel(
-            _tips,
-            "Profile name (folder under Profiles\\):",
-            "Name of the new folder under Profiles. Invalid folder characters are replaced with '_'."
-        );
+        var prompt = ClassicTheme.MakeLabel("Profile name (folder under Profiles):");
         prompt.Location = new Point(12, 12);
         Controls.Add(prompt);
 
-        _nameBox = ClassicTheme.MakeTextBox(
-            _tips,
-            "Profile name. Spaces are trimmed; characters such as \\ / : * ? \" < > | become '_'."
+        _nameBox = ClassicTheme.MakeTextBox();
+        _tips.SetToolTip(
+            _nameBox,
+            "Invalid filename characters (\\ / : * ? \" < > |) are replaced with '_'."
         );
         _nameBox.Location = new Point(12, 34);
         _nameBox.Size = new Size(316, 21);
         Controls.Add(_nameBox);
 
-        var hint = ClassicTheme.MakeLabel(_tips, "Creates the folder with a default config.ini.");
+        var hint = ClassicTheme.MakeLabel("Creates the folder with a default config.ini.");
         hint.Location = new Point(12, 62);
         Controls.Add(hint);
 
-        var cancel = ClassicTheme.MakeButton(_tips, "Cancel", width: 84);
+        var cancel = ClassicTheme.MakeButton("Cancel", width: 84);
         cancel.Location = new Point(244, 96);
         cancel.DialogResult = DialogResult.Cancel;
         Controls.Add(cancel);
 
-        var ok = ClassicTheme.MakeButton(_tips, "Create", width: 84);
+        var ok = ClassicTheme.MakeButton("Create", width: 84);
         ok.Location = new Point(152, 96);
         ok.DialogResult = DialogResult.OK;
         Controls.Add(ok);

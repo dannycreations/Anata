@@ -35,14 +35,13 @@ internal static class EndBattleHandler
                 ctx => Vision.MatchPixels(ctx.Frame, ScreenCatalog.EndBattlePopup),
                 async (ctx, ct) =>
                 {
-                    ctx.Logger.Info(
-                        $"Waiting {ReportDelayMs / 1000}s for end-of-battle report to settle"
-                    );
+                    ctx.Logger.Info("Waiting for end-of-battle report to settle");
+                    ctx.Logger.Debug($"settleDelayMs={ReportDelayMs}");
                     await Vision.DelayAsync(ReportDelayMs, ct).ConfigureAwait(false);
                     var settledFrame = await ctx.Vision.CaptureAsync(ct).ConfigureAwait(false);
                     if (!Vision.MatchPixels(settledFrame, ScreenCatalog.EndBattlePopup))
                     {
-                        ctx.Logger.Debug("End-of-battle popup no longer visible after settle wait");
+                        ctx.Logger.Debug("End-of-battle popup disappeared during settle wait");
                         return 0;
                     }
 
@@ -87,7 +86,7 @@ internal static class EndBattleHandler
 
         if (report is null)
         {
-            ctx.Logger.Warn("Could not read the Home Village end battle report");
+            ctx.Logger.Warn("Could not read Home Village end-of-battle report");
             return;
         }
 
@@ -221,8 +220,9 @@ internal static class EndBattleReport
     public static void Log(Logger logger, EndBattleResult report)
     {
         logger.Info(
-            $"End battle: stars={report.Stars}, "
-                + $"loot G={VillageResources.FormatAmount(report.Gold)} E={VillageResources.FormatAmount(report.Elixir)} "
+            $"End battle: stars={report.Stars} "
+                + $"G={VillageResources.FormatAmount(report.Gold)} "
+                + $"E={VillageResources.FormatAmount(report.Elixir)} "
                 + $"DE={VillageResources.FormatAmount(report.DarkElixir)}"
                 + (report.Damage is { } value ? $" damage={value}%" : string.Empty)
         );
@@ -233,7 +233,7 @@ internal static class EndBattleReport
         }
 
         logger.Info(
-            $"Bonus: {report.BonusPercent}% "
+            $"Bonus ({report.BonusPercent}%): "
                 + $"G={VillageResources.FormatAmount(report.BonusGold)} "
                 + $"E={VillageResources.FormatAmount(report.BonusElixir)} "
                 + $"DE={VillageResources.FormatAmount(report.BonusDarkElixir)}"

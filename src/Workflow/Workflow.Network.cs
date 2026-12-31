@@ -64,9 +64,8 @@ internal sealed class NetworkHandler
 
         if (_reconnectingTimer is null)
         {
-            ctx.Logger.Warn(
-                $"Network connection lost; waiting up to {AppConstants.Timeout4Ms / 1000}s for reconnect"
-            );
+            ctx.Logger.Warn("Network connection lost; waiting to reconnect");
+            ctx.Logger.Debug($"reconnectLimit={AppConstants.Timeout4Ms / 1000}s");
             _reconnectingTimer = Stopwatch.StartNew();
             return AppConstants.DelayMs;
         }
@@ -80,8 +79,9 @@ internal sealed class NetworkHandler
         _recoveryTimer ??= Stopwatch.StartNew();
         if (_recoveryTimer.ElapsedMilliseconds >= AppConstants.Timeout5Ms)
         {
-            ctx.Logger.Warn(
-                $"Network recovery failed for {_recoveryTimer.Elapsed.TotalSeconds:0.0}s (limit={AppConstants.Timeout5Ms / 1000}s); rebooting Android"
+            ctx.Logger.Warn("Network recovery failed");
+            ctx.Logger.Debug(
+                $"elapsed={_recoveryTimer.Elapsed.TotalSeconds:0.0}s limit={AppConstants.Timeout5Ms / 1000}s"
             );
             Reset();
             await ctx.RebootAndroidAsync(cancellationToken).ConfigureAwait(false);
@@ -89,8 +89,8 @@ internal sealed class NetworkHandler
         }
         else
         {
-            ctx.Logger.Warn(
-                $"Network still disconnected after {AppConstants.Timeout4Ms / 1000}s elapsed={_recoveryTimer.Elapsed.TotalSeconds:0.0}s/{AppConstants.Timeout5Ms / 1000}s; restarting the game"
+            ctx.Logger.Debug(
+                $"disconnectLimit={AppConstants.Timeout4Ms / 1000}s elapsed={_recoveryTimer.Elapsed.TotalSeconds:0.0}s/{AppConstants.Timeout5Ms / 1000}s"
             );
             await ctx.RestartGameAsync("Network reconnect timed out", cancellationToken)
                 .ConfigureAwait(false);

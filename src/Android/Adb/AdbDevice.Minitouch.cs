@@ -57,7 +57,10 @@ internal sealed partial class AdbDevice
                     _minitouchBinaryReady = false;
                     _warnedMinitouchFallback = true;
                     _logger?.Warn(
-                        $"Failed to prepare minitouch binary serial={_serial} remote='{AppConstants.MinitouchRemotePath}' err='{ex.GetType().Name}: {ex.Message}'; disabling minitouch and falling back to 'adb shell input'"
+                        "Failed to prepare minitouch binary; disabling and falling back to 'adb shell input'"
+                    );
+                    _logger?.Debug(
+                        $"remote='{AppConstants.MinitouchRemotePath}' err='{ex.GetType().Name}: {ex.Message}'"
                     );
                     return false;
                 }
@@ -143,9 +146,7 @@ internal sealed partial class AdbDevice
         if (!_warnedMinitouchFallback)
         {
             _warnedMinitouchFallback = true;
-            _logger?.Warn(
-                $"Input fallback active serial={_serial}; minitouch unavailable, using 'adb shell input'"
-            );
+            _logger?.Warn("Minitouch unavailable; falling back to 'adb shell input'");
         }
     }
 
@@ -184,7 +185,9 @@ internal sealed partial class AdbDevice
                     if (_warnedMinitouchFallback)
                     {
                         _warnedMinitouchFallback = false;
-                        _logger?.Debug($"Minitouch input recovered serial={_serial}");
+                        _logger?.Debug(
+                            $"Minitouch input recovered size={_minitouchWidth}x{_minitouchHeight}"
+                        );
                     }
                     return true;
                 }
@@ -194,11 +197,22 @@ internal sealed partial class AdbDevice
                     linkedToken.ThrowIfCancellationRequested();
 
                     _warnedMinitouchFallback = true;
-                    _logger?.Warn(
-                        timeoutCts.IsCancellationRequested
-                            ? $"Minitouch write timed out serial={_serial} timeout={AppConstants.TimeoutMs / 1000}s bytes={byteCount}; killing minitouch and falling back to 'adb shell input'"
-                            : $"Minitouch pipe broke serial={_serial} bytes={byteCount} err='{ex.GetType().Name}: {ex.Message}'; killing minitouch and falling back to 'adb shell input'"
-                    );
+                    if (timeoutCts.IsCancellationRequested)
+                    {
+                        _logger?.Warn(
+                            "Minitouch write timed out; falling back to 'adb shell input'"
+                        );
+                        _logger?.Debug(
+                            $"timeout={AppConstants.TimeoutMs / 1000}s bytes={byteCount}"
+                        );
+                    }
+                    else
+                    {
+                        _logger?.Warn("Minitouch pipe broke; falling back to 'adb shell input'");
+                        _logger?.Debug(
+                            $"bytes={byteCount} err='{ex.GetType().Name}: {ex.Message}'"
+                        );
+                    }
                     return false;
                 }
                 finally
@@ -230,14 +244,15 @@ internal sealed partial class AdbDevice
                 _minitouchWidth = width;
                 _minitouchHeight = height;
                 _logger?.Debug(
-                    $"Minitouch coordinate size serial={_serial} size={width}x{height} raw='{sizeOutput.Trim()}'"
+                    $"Minitouch display size={width}x{height} raw='{sizeOutput.Trim()}'"
                 );
             }
             else
             {
                 _logger?.Warn(
-                    $"Unparseable 'wm size' output serial={_serial} raw='{sizeOutput.Trim()}'; keeping {_minitouchWidth}x{_minitouchHeight}"
+                    $"Could not parse 'wm size'; keeping {_minitouchWidth}x{_minitouchHeight}"
                 );
+                _logger?.Debug($"raw='{sizeOutput.Trim()}'");
             }
 
             if (
@@ -248,9 +263,8 @@ internal sealed partial class AdbDevice
             )
             {
                 _warnedMinitouchFallback = true;
-                _logger?.Warn(
-                    $"Failed to launch minitouch serial={_serial} cmd='{AppConstants.MinitouchRemotePath} -i' adb='{_adbPath}'; falling back to 'adb shell input'"
-                );
+                _logger?.Warn("Failed to launch minitouch; falling back to 'adb shell input'");
+                _logger?.Debug($"cmd='{AppConstants.MinitouchRemotePath} -i' adb='{_adbPath}'");
                 return false;
             }
 
@@ -264,14 +278,17 @@ internal sealed partial class AdbDevice
                 _warnedMinitouchFallback = true;
                 _minitouchBinaryReady = false;
                 _logger?.Warn(
-                    $"Minitouch exited immediately serial={_serial} exit={process.ExitCode} path='{AppConstants.MinitouchRemotePath}' after={AppConstants.DelayMs}ms; disabling minitouch and falling back to 'adb shell input'"
+                    "Minitouch exited immediately; disabling and falling back to 'adb shell input'"
+                );
+                _logger?.Debug(
+                    $"exit={process.ExitCode} path='{AppConstants.MinitouchRemotePath}' afterMs={AppConstants.DelayMs}"
                 );
                 StopMinitouchProcess();
                 return false;
             }
 
             _logger?.Debug(
-                $"Started persistent minitouch serial={_serial} pid={process.Id} size={_minitouchWidth}x{_minitouchHeight}"
+                $"Started persistent minitouch pid={process.Id} size={_minitouchWidth}x{_minitouchHeight}"
             );
             return true;
         }
@@ -288,9 +305,8 @@ internal sealed partial class AdbDevice
             )
         {
             _warnedMinitouchFallback = true;
-            _logger?.Warn(
-                $"Minitouch initialization failed serial={_serial} err='{ex.GetType().Name}: {ex.Message}'; falling back to 'adb shell input'"
-            );
+            _logger?.Warn("Minitouch initialization failed; falling back to 'adb shell input'");
+            _logger?.Debug($"err='{ex.GetType().Name}: {ex.Message}'");
             StopMinitouchProcess();
             return false;
         }
@@ -310,7 +326,7 @@ internal sealed partial class AdbDevice
         {
             _minitouchBinaryReady = true;
             _logger?.Debug(
-                $"Minitouch binary present serial={_serial} remote='{AppConstants.MinitouchRemotePath}'; skipping push"
+                $"Minitouch binary already present remote='{AppConstants.MinitouchRemotePath}'"
             );
             return true;
         }
@@ -326,14 +342,15 @@ internal sealed partial class AdbDevice
                 _warnedMissingMinitouch = true;
                 _warnedMinitouchFallback = true;
                 _logger?.Warn(
-                    $"Local minitouch binary missing path='{localMinitouchBinaryPath}' serial={_serial}; disabling minitouch and using 'adb shell input'"
+                    "Local minitouch binary missing; disabling and falling back to 'adb shell input'"
                 );
+                _logger?.Debug($"expectedPath='{localMinitouchBinaryPath}'");
             }
             return false;
         }
 
         _logger?.Debug(
-            $"Pushing minitouch binary serial={_serial} local='{localMinitouchBinaryPath}' temp='{MinitouchTempRemotePath}' dest='{AppConstants.MinitouchRemotePath}'"
+            $"Pushing minitouch binary local='{localMinitouchBinaryPath}' temp='{MinitouchTempRemotePath}' dest='{AppConstants.MinitouchRemotePath}'"
         );
         await RunAsync(
                 DeviceArguments("push", localMinitouchBinaryPath, MinitouchTempRemotePath),
@@ -351,9 +368,7 @@ internal sealed partial class AdbDevice
             )
             .ConfigureAwait(false);
         _minitouchBinaryReady = true;
-        _logger?.Debug(
-            $"Installed minitouch binary serial={_serial} dest='{AppConstants.MinitouchRemotePath}'"
-        );
+        _logger?.Debug($"Installed minitouch binary dest='{AppConstants.MinitouchRemotePath}'");
         return true;
     }
 

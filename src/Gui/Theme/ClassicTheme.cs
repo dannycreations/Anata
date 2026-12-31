@@ -150,9 +150,8 @@ internal static class ClassicTheme
 
     public static TableLayoutPanel MakeTableLayoutPanel() => new BufferedTableLayoutPanel();
 
-    public static Button MakeButton(ToolTip tips, string text, string? tip = null, int width = 84)
-    {
-        var button = new Button()
+    public static Button MakeButton(string text, int width = 84) =>
+        new()
         {
             Text = text,
             Width = width,
@@ -161,62 +160,31 @@ internal static class ClassicTheme
             FlatStyle = FlatStyle.System,
             TabStop = false,
         };
-        if (!string.IsNullOrWhiteSpace(tip))
-        {
-            tips.SetToolTip(button, tip);
-        }
 
-        return button;
-    }
-
-    public static Label MakeLabel(ToolTip tips, string text, string? tip = null)
-    {
-        var label = new BufferedLabel()
+    public static Label MakeLabel(string text) =>
+        new BufferedLabel()
         {
             Text = text,
             Font = UiFont,
             ForeColor = SystemColors.ControlText,
             AutoSize = true,
         };
-        if (!string.IsNullOrWhiteSpace(tip))
-        {
-            tips.SetToolTip(label, tip);
-        }
 
-        return label;
-    }
-
-    public static GroupBox MakeGroupBox(ToolTip tips, string text, string? tip = null)
-    {
-        var box = new BufferedGroupBox()
+    public static GroupBox MakeGroupBox(string text) =>
+        new BufferedGroupBox()
         {
             Text = text,
             Font = UiFont,
             ForeColor = SystemColors.ControlText,
         };
-        if (!string.IsNullOrWhiteSpace(tip))
-        {
-            tips.SetToolTip(box, tip);
-        }
 
-        return box;
-    }
-
-    public static TextBox MakeTextBox(ToolTip tips, string? tip = null)
-    {
-        var box = new TextBox()
+    public static TextBox MakeTextBox() =>
+        new()
         {
             Font = UiFont,
             BorderStyle = BorderStyle.Fixed3D,
             BackColor = SystemColors.Window,
         };
-        if (!string.IsNullOrWhiteSpace(tip))
-        {
-            tips.SetToolTip(box, tip);
-        }
-
-        return box;
-    }
 
     public static TextBox MakeLogBox() =>
         new()

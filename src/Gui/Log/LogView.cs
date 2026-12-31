@@ -49,7 +49,7 @@ internal sealed class LogView : TabPage
         toolbarLayout.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 96));
         toolbarLayout.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
 
-        Button openLogsButton = ClassicTheme.MakeButton(_tips, "Open Folder", width: 84);
+        Button openLogsButton = ClassicTheme.MakeButton("Open Folder", width: 84);
         openLogsButton.Dock = DockStyle.Fill;
         openLogsButton.Margin = new Padding(0, 0, 6, 0);
         openLogsButton.Click += (_, _) =>
@@ -67,11 +67,10 @@ internal sealed class LogView : TabPage
         };
         toolbarLayout.Controls.Add(openLogsButton, 0, 0);
 
-        Button clearButton = ClassicTheme.MakeButton(
-            _tips,
-            "Clear View",
-            "Clear this log view only. The log file under the profile's Logs folder is not changed.",
-            84
+        Button clearButton = ClassicTheme.MakeButton("Clear View", 84);
+        _tips.SetToolTip(
+            clearButton,
+            "Clears the log messages above only; the log file and attack log are unchanged."
         );
         clearButton.Dock = DockStyle.Fill;
         clearButton.Margin = Padding.Empty;
@@ -79,8 +78,9 @@ internal sealed class LogView : TabPage
         toolbarLayout.Controls.Add(clearButton, 1, 0);
 
         const string filterTip =
-            "Filter displayed log entries by level. This only affects this view; the log file is unchanged.";
-        Label filterLabel = ClassicTheme.MakeLabel(_tips, "Filter:", filterTip);
+            "Filters displayed log lines only; all levels are still written to the log file.";
+        Label filterLabel = ClassicTheme.MakeLabel("Filter:");
+        _tips.SetToolTip(filterLabel, filterTip);
         filterLabel.AutoSize = false;
         filterLabel.Dock = DockStyle.Fill;
         filterLabel.TextAlign = ContentAlignment.MiddleRight;

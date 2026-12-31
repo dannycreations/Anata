@@ -564,20 +564,30 @@ internal sealed class Vision : IDisposable
     {
         cancellationToken.ThrowIfCancellationRequested();
 
+        var context = string.Create(
+            CultureInfo.InvariantCulture,
+            $"templateSize={variant.Template.Width}x{variant.Template.Height} roi={searchArea.Width}x{searchArea.Height} threshold={threshold:0.00} limit={AppConstants.TimeoutMs / 1000}s"
+        );
+
         if (allocationTimer is null)
         {
             allocationTimer = Stopwatch.StartNew();
             _logger?.Warn(
-                $"OpenCV allocation failed template='{variant.Key}' templateSize={variant.Template.Width}x{variant.Template.Height} roi={searchArea.Width}x{searchArea.Height} threshold={threshold:0.00} err='{ex.Message}'; reclaiming memory and retrying up to {AppConstants.TimeoutMs / 1000}s {FormatMemoryDiagnostics()}"
+                $"OpenCV allocation failed for template '{variant.Key}'; reclaiming memory and retrying"
             );
+            _logger?.Debug($"{context} err='{ex.Message}' {FormatMemoryDiagnostics()}");
             ReclaimMemory();
             return true;
         }
 
         if (allocationTimer.ElapsedMilliseconds >= AppConstants.TimeoutMs)
         {
+            _logger?.Debug(
+                $"elapsed={allocationTimer.Elapsed.TotalSeconds:0.0}s {context} {FormatMemoryDiagnostics()}"
+            );
             _logger?.Error(
-                $"OpenCV allocation failed after {allocationTimer.Elapsed.TotalSeconds:0.0}s (limit={AppConstants.TimeoutMs / 1000}s) template='{variant.Key}' templateSize={variant.Template.Width}x{variant.Template.Height} roi={searchArea.Width}x{searchArea.Height} threshold={threshold:0.00} err='{ex.Message}' {FormatMemoryDiagnostics()}"
+                $"OpenCV allocation failed for template '{variant.Key}' after {allocationTimer.Elapsed.TotalSeconds:0.0}s",
+                ex
             );
             return false;
         }
@@ -585,7 +595,10 @@ internal sealed class Vision : IDisposable
         cancellationToken.WaitHandle.WaitOne(AppConstants.DelayMs);
         cancellationToken.ThrowIfCancellationRequested();
         _logger?.Warn(
-            $"OpenCV allocation failed elapsed={allocationTimer.Elapsed.TotalSeconds:0.0}s/{AppConstants.TimeoutMs / 1000}s template='{variant.Key}' templateSize={variant.Template.Width}x{variant.Template.Height} roi={searchArea.Width}x{searchArea.Height} threshold={threshold:0.00} err='{ex.Message}'; reclaiming memory and retrying {FormatMemoryDiagnostics()}"
+            $"OpenCV allocation retry still failing for template '{variant.Key}'; reclaiming memory again"
+        );
+        _logger?.Debug(
+            $"elapsed={allocationTimer.Elapsed.TotalSeconds:0.0}s {context} err='{ex.Message}' {FormatMemoryDiagnostics()}"
         );
         ReclaimMemory();
         return true;
@@ -603,7 +616,7 @@ internal sealed class Vision : IDisposable
         {
             if (_warnedMissingTemplates.Add("<blank>"))
             {
-                _logger?.Warn("Encountered blank template key in VisionSpec; skipping search");
+                _logger?.Warn("Blank template key in VisionSpec; skipping");
             }
             searchArea = default;
             variants = [];
@@ -626,9 +639,8 @@ internal sealed class Vision : IDisposable
         variants = ResolveKey(spec.Key);
         if (variants.Length == 0 && _warnedMissingTemplates.Add(spec.Key))
         {
-            _logger?.Warn(
-                $"No loaded template matches key='{spec.Key}' loadedCount={_variantByKey.Count}; check Assets/Templates naming"
-            );
+            _logger?.Warn($"No loaded template matches '{spec.Key}'; check Assets/Templates");
+            _logger?.Debug($"loadedCount={_variantByKey.Count}");
         }
         return variants.Length > 0;
     }
@@ -1083,9 +1095,8 @@ internal sealed class Vision : IDisposable
             {
                 template.Dispose();
                 skippedEmpty++;
-                _logger?.Warn(
-                    $"Skipping unreadable or empty template path='{path}'; check image format and permissions"
-                );
+                _logger?.Warn($"Skipping unreadable or empty template '{Path.GetFileName(path)}'");
+                _logger?.Debug($"path='{path}'");
                 continue;
             }
 
@@ -1096,7 +1107,7 @@ internal sealed class Vision : IDisposable
         }
 
         _logger?.Debug(
-            $"Loaded templates count={loadedCount} skipped={skippedEmpty} dir='{directory}'"
+            $"Templates loaded count={loadedCount} skipped={skippedEmpty} dir='{directory}'"
         );
     }
 
@@ -1136,9 +1147,8 @@ internal sealed class Vision : IDisposable
             _templatesByPrefix[prefix] = entry;
             if (entry.Length == 0 && _warnedMissingTemplates.Add($"prefix:{prefix}"))
             {
-                _logger?.Warn(
-                    $"No loaded templates match prefix='{prefix}_' loadedCount={_variantByKey.Count}; prefix search will return empty"
-                );
+                _logger?.Warn($"No loaded templates match prefix '{prefix}_'");
+                _logger?.Debug($"loadedCount={_variantByKey.Count}");
             }
         }
         return entry;

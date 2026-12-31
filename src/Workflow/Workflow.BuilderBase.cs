@@ -131,7 +131,7 @@ internal sealed partial class BuilderBaseWorkflow
         ctx.Logger.Info("Started Builder Base matchmaking");
         if (_findUnavailableTimer is { } timer)
         {
-            ctx.Logger.Debug($"Find button became available elapsedMs={timer.ElapsedMilliseconds}");
+            ctx.Logger.Debug($"Find button cooldown elapsedMs={timer.ElapsedMilliseconds}");
         }
         ResetFindUnavailable();
         _enteredViaMatchmaking = true;
@@ -162,7 +162,7 @@ internal sealed partial class BuilderBaseWorkflow
     {
         if (_stage is { } stage && !stage.SecondStageBannerSeen)
         {
-            ctx.Logger.Debug("Saw stage 2 transition banner");
+            ctx.Logger.Debug("Saw Builder Base stage 2 transition banner");
             stage.SecondStageBannerSeen = true;
         }
 
@@ -212,6 +212,7 @@ internal sealed partial class BuilderBaseWorkflow
 
         if (!stage.ZoomedOut)
         {
+            ctx.Logger.Info($"Zooming out Builder Base stage {currentStageNumber}");
             var zoomedFrame = await ctx.ZoomOutAsync(cancellationToken).ConfigureAwait(false);
             stage.ZoomedOut = true;
             if (
@@ -244,8 +245,9 @@ internal sealed partial class BuilderBaseWorkflow
             {
                 var expected = string.Join('/', scenerySpecs.Select(spec => spec.Key));
                 ctx.Logger.Warn(
-                    $"Stage {currentStageNumber} scenery not detected timeout={AppConstants.Timeout4Ms / 1000}s expected=[{expected}]; surrendering battle"
+                    $"Builder Base stage {currentStageNumber} scenery not detected; surrendering"
                 );
+                ctx.Logger.Debug($"limit={AppConstants.Timeout4Ms / 1000}s expected=[{expected}]");
                 ctx.SurrenderRequested = true;
                 if (
                     await ctx
@@ -398,7 +400,9 @@ internal sealed partial class BuilderBaseWorkflow
 
         stage.Scenery = matchedScenery;
         var stageNumber = stage.IsSecondStage ? 2 : 1;
-        ctx.Logger.Info($"Detected stage {stageNumber} scenery: {matchedScenery.TemplateKey}");
+        ctx.Logger.Info(
+            $"Detected Builder Base stage {stageNumber} scenery: {matchedScenery.TemplateKey}"
+        );
         ctx.Logger.Debug(
             $"center=({sceneryMatch.Center.X},{sceneryMatch.Center.Y}) score={sceneryMatch.Score:0.00} bounds={sceneryMatch.Bounds.X},{sceneryMatch.Bounds.Y},{sceneryMatch.Bounds.Width}x{sceneryMatch.Bounds.Height}"
         );
