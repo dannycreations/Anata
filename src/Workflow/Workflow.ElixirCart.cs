@@ -48,7 +48,7 @@ internal sealed class ElixirCartHandler
                     ),
                 (ctx, ct) =>
                 {
-                    ctx.Logger.Info("Elixir Cart is empty");
+                    ctx.Logger.Info("Elixir Cart button unavailable");
                     return CloseWindowAsync(ctx, windowVerified: false, ct);
                 }
             )

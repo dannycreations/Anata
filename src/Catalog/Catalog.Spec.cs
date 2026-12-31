@@ -132,8 +132,8 @@ internal static partial class ScreenCatalog
 
     public static readonly TemplateSpec[] BBElixirCartSpecs =
     [
-        new("BBCaveElixirCart"),
-        new("BBForestElixirCart"),
+        new("BBElixirCartBattle"),
+        new("BBElixirCartElixir"),
     ];
 
     public static readonly VisionSpec BBElixirCartWindow = new(
