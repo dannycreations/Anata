@@ -80,12 +80,6 @@ public sealed class WorkflowChestTests
             harness.Taps[1]
         );
 
-        var (waiting, waitDelay) = await harness.StepAsync(ScreenCatalog.MainGrayed);
-        Assert.NotNull(waiting);
-        Assert.Equal("MainGrayed", waiting.Name);
-        Assert.Equal(0, waitDelay);
-        Assert.Equal(3, harness.Taps.Count);
-
         harness.Engine.ResetAllForRestart(harness.Context);
         Assert.False(chests.IsActive);
         var afterReset = harness.Match();

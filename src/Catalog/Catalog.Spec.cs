@@ -171,25 +171,6 @@ internal static partial class ScreenCatalog
         ]
     );
 
-    private static readonly ClickSpec ClickAway = new(new Point(240, 20));
-
-    public static readonly VisionSpec MainGrayed = new(
-        Pixels:
-        [
-            GrayedPattern(0x576F7B, 0x3D5F72, 0x7B7B77),
-            GrayedPattern(0x34434A, 0x253944, 0x4A4A47),
-            GrayedPattern(0x688593, 0x497188, 0x93938E),
-        ],
-        Click: ClickAway
-    );
-
-    private static PixelSpec GrayedPattern(int first, int second, int third) =>
-        new([
-            new PixelPoint(0, 0, first, 15),
-            new PixelPoint(4, 0, second, 15),
-            new PixelPoint(9, 0, third, 15),
-        ]);
-
     public static readonly VisionSpec VillageHasDarkElixir = new(
         Pixels: [new([new PixelPoint(828, 96, 0x4F3C57, 15)])]
     );
@@ -655,7 +636,7 @@ internal static partial class ScreenCatalog
                 new PixelPoint(531, 300, 0x504B4B, 10),
             ]),
         ],
-        Click: ClickAway
+        Click: new(new Rectangle(620, 16, 2, 64))
     );
 
     public static readonly VisionSpec WelcomeBackWindow = new(

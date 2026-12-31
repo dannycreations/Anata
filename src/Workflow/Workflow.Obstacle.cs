@@ -61,12 +61,6 @@ internal static class ObstacleHandler
             ScreenCatalog.BBStarBonusWindow,
             "Claiming Star Bonus reward"
         ),
-        // Checked last in Modal because MainGrayed only samples 3 edge pixels.
-        new(
-            nameof(ScreenCatalog.MainGrayed),
-            ScreenCatalog.MainGrayed,
-            "Dismissing grayed overlay"
-        ),
     ];
 
     public static void Register(WorkflowEngine engine)

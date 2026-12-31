@@ -22,7 +22,6 @@ public sealed class WorkflowObstacleTests
         yield return ["RaidWeekendWindow", ScreenCatalog.RaidWeekendWindow];
         yield return ["LeagueOverviewWindow", ScreenCatalog.LeagueOverviewWindow];
         yield return ["BBStarBonusWindow", ScreenCatalog.BBStarBonusWindow];
-        yield return ["MainGrayed", ScreenCatalog.MainGrayed];
     }
 
     [Fact]
@@ -115,29 +114,5 @@ public sealed class WorkflowObstacleTests
         Assert.Equal(0, delayMs);
         var tap = Assert.Single(harness.Taps);
         WorkflowTestHarness.AssertTappedClickTarget(spec.Click!, tap);
-    }
-
-    [Fact]
-    public void ErrorDialog_PreemptsMainGrayedWhenBothMatch()
-    {
-        using var harness = new WorkflowTestHarness();
-        ObstacleHandler.Register(harness.Engine);
-
-        var matched = harness.Match(ScreenCatalog.MainGrayed, ScreenCatalog.ErrorDialog);
-
-        Assert.NotNull(matched);
-        Assert.Equal("ErrorDialog", matched.Name);
-    }
-
-    [Fact]
-    public void SpecificModal_PreemptsMainGrayedWhenBothMatch()
-    {
-        using var harness = new WorkflowTestHarness();
-        ObstacleHandler.Register(harness.Engine);
-
-        var matched = harness.Match(ScreenCatalog.MainGrayed, ScreenCatalog.WelcomeBackWindow);
-
-        Assert.NotNull(matched);
-        Assert.Equal("WelcomeBackWindow", matched.Name);
     }
 }
