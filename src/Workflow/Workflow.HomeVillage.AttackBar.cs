@@ -737,7 +737,7 @@ internal sealed partial class HomeVillageWorkflow
         var bigRaw = Reader.ReadQuantity(frame, bigRegion, cancellationToken);
         var bigQuantity = Reader.TryParseDigits(bigRaw);
         ocrDetail = $"small='{smallRaw}',big='{bigRaw}',anchor=({anchorX},{anchorY})";
-        return bigQuantity is > 0 ? bigQuantity : smallQuantity ?? bigQuantity;
+        return bigQuantity ?? smallQuantity;
     }
 
     internal static MatchResult? FindNearestAmountMarker(

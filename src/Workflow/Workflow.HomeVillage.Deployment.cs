@@ -847,7 +847,6 @@ internal sealed partial class HomeVillageWorkflow
         var quantityPerPoint = quantity / action.Indexes.Count;
         var extra = quantity % action.Indexes.Count;
         var activeIndexes = Math.Min(action.Indexes.Count, quantity);
-        DropTarget? pending = null;
 
         for (var indexPosition = 0; indexPosition < activeIndexes; indexPosition++)
         {
@@ -870,35 +869,28 @@ internal sealed partial class HomeVillageWorkflow
                     continue;
                 }
 
-                if (pending is { } previous)
+                if (targets.Count > 0 && !addedForIndex)
                 {
-                    targets.Add(
-                        addedForIndex
-                            ? previous
-                            : previous with
-                            {
-                                ChangePointDelayMs = PickDelayOrFallback(
-                                    action.IndexChangeDelay,
-                                    Random.Shared
-                                ),
-                            }
-                    );
+                    targets[^1] = targets[^1] with
+                    {
+                        ChangePointDelayMs = PickDelayOrFallback(
+                            action.IndexChangeDelay,
+                            Random.Shared
+                        ),
+                    };
                 }
 
-                pending = new DropTarget(
-                    label,
-                    index,
-                    labelPoints[index - 1],
-                    targetQuantity,
-                    ChangePointDelayMs: null
+                targets.Add(
+                    new DropTarget(
+                        label,
+                        index,
+                        labelPoints[index - 1],
+                        targetQuantity,
+                        ChangePointDelayMs: null
+                    )
                 );
                 addedForIndex = true;
             }
-        }
-
-        if (pending is { } lastTarget)
-        {
-            targets.Add(lastTarget);
         }
 
         return targets;

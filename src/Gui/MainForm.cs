@@ -391,7 +391,6 @@ internal sealed class MainForm : Form
             snapshot.ReloadEnabled,
             snapshot.ConfigHint
         );
-        _debugView.RefreshButtons();
     }
 
     private void FocusStartedSession(ProfileSession session)

@@ -193,9 +193,10 @@ internal sealed class LogView : TabPage
                 return;
             }
 
-            if (GetAttackLogWidth(_attackLogBox) != _attackLogWidth)
+            var width = GetAttackLogWidth(_attackLogBox);
+            if (width != _attackLogWidth)
             {
-                RefreshAttackLog();
+                RenderAttackLog(width);
             }
         });
     }
@@ -207,17 +208,22 @@ internal sealed class LogView : TabPage
                 return;
             }
 
-            var entries = _controller.SnapshotAttacks();
-            _attackLogWidth = GetAttackLogWidth(_attackLogBox);
-            var text = AttackLogFormatter.Format(entries, _attackLogWidth);
-            if (string.Equals(text, _lastAttackLogText, StringComparison.Ordinal))
-            {
-                return;
-            }
-
-            _lastAttackLogText = text;
-            ClassicTheme.SetLogText(_attackLogBox, text, scrollToBottom: entries.Count > 0);
+            RenderAttackLog(GetAttackLogWidth(_attackLogBox));
         });
+
+    private void RenderAttackLog(int width)
+    {
+        var entries = _controller.SnapshotAttacks();
+        _attackLogWidth = width;
+        var text = AttackLogFormatter.Format(entries, width);
+        if (string.Equals(text, _lastAttackLogText, StringComparison.Ordinal))
+        {
+            return;
+        }
+
+        _lastAttackLogText = text;
+        ClassicTheme.SetLogText(_attackLogBox, text, scrollToBottom: entries.Count > 0);
+    }
 
     private static int GetAttackLogWidth(TextBox box)
     {

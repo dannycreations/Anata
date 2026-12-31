@@ -13,7 +13,6 @@ internal sealed class ChestHandler
     }
 
     private ChestKind? _activeChest;
-    private string? _activeName;
     private int _taps;
     private Stopwatch? _openTimer;
 
@@ -43,14 +42,12 @@ internal sealed class ChestHandler
             engine,
             nameof(ScreenCatalog.SnackPackScreen),
             ChestKind.SnackPack,
-            "Snack Pack chest",
             ScreenCatalog.SnackPackScreen
         );
         RegisterChest(
             engine,
             nameof(ScreenCatalog.TreasureChestScreen),
             ChestKind.TreasureChest,
-            "Treasure chest",
             ScreenCatalog.TreasureChestScreen
         );
         engine.Register(
@@ -67,7 +64,6 @@ internal sealed class ChestHandler
     public void Reset()
     {
         _activeChest = null;
-        _activeName = null;
         _taps = 0;
         _openTimer = null;
     }
@@ -97,9 +93,9 @@ internal sealed class ChestHandler
         WorkflowEngine engine,
         string ruleName,
         ChestKind kind,
-        string displayName,
         VisionSpec spec
-    ) =>
+    )
+    {
         engine.Register(
             new(
                 ruleName,
@@ -113,44 +109,42 @@ internal sealed class ChestHandler
                     }
                     else if (_openTimer?.ElapsedMilliseconds >= AppConstants.Timeout3Ms)
                     {
-                        return await RestartOnTimeoutAsync(ctx, displayName, ct)
-                            .ConfigureAwait(false);
+                        return await RestartOnTimeoutAsync(ctx, ct).ConfigureAwait(false);
                     }
 
                     await ctx.Vision.ClickAsync(spec, ct).ConfigureAwait(false);
                     if (_activeChest != kind)
                     {
                         _activeChest = kind;
-                        _activeName = displayName;
                         _openTimer = Stopwatch.StartNew();
-                        ctx.Logger.Info($"Opening {displayName}");
+                        ctx.Logger.Info("Opening chest");
                     }
 
                     _taps++;
-                    ctx.Logger.Debug($"chest='{displayName}' tap={_taps}");
+                    ctx.Logger.Debug($"tap={_taps}");
                     return AppConstants.Delay3Ms;
                 }
             )
         );
+    }
 
     private Task<int> HandleActiveChestMissingAsync(
         WorkflowContext ctx,
         CancellationToken cancellationToken
     ) =>
         _openTimer?.ElapsedMilliseconds >= AppConstants.Timeout3Ms
-            ? RestartOnTimeoutAsync(ctx, _activeName ?? "chest", cancellationToken)
+            ? RestartOnTimeoutAsync(ctx, cancellationToken)
             : Task.FromResult(AppConstants.Delay3Ms);
 
     private async Task<int> RestartOnTimeoutAsync(
         WorkflowContext ctx,
-        string name,
         CancellationToken cancellationToken
     )
     {
         var taps = _taps;
         Reset();
         await ctx.RestartGameAsync(
-                $"Timed out opening {name} limit={AppConstants.Timeout3Ms / 1000}s taps={taps}",
+                $"Timed out opening chest limit={AppConstants.Timeout3Ms / 1000}s taps={taps}",
                 cancellationToken
             )
             .ConfigureAwait(false);

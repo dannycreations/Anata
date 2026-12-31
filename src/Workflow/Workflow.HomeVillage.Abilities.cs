@@ -463,7 +463,6 @@ internal sealed partial class HomeVillageWorkflow
                     return (null, true, popupStartedAt);
                 }
 
-                battle.Heroes.LastHealthCheckTimestamp = Stopwatch.GetTimestamp();
                 return (captured, false, popupStartedAt);
             }
 

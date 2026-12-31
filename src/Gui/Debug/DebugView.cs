@@ -330,7 +330,7 @@ internal sealed class DebugView : TabPage
 
     public void BeginShutdown() => _controller.BeginShutdown();
 
-    public void RefreshButtons()
+    private void RefreshButtons()
     {
         var canStartAction = !_controller.IsClosing && !_controller.IsBusy;
         var zoomEnabled =
