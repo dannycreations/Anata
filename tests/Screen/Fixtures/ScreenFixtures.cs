@@ -1,27 +1,38 @@
 using System.Drawing;
 using System.Drawing.Imaging;
 using System.Runtime.InteropServices;
-using System.Text.Json;
 using Anata.Core;
 
 namespace Anata.Tests;
 
+internal sealed record FixtureEntry(string Folder, string FileName, string Label, string Expected)
+{
+    public ImageFrame Load() =>
+        ScreenFixtures.LoadPng(Path.Combine(ScreenFixtures.FixturesRoot, Folder, FileName));
+}
+
 internal static class ScreenFixtures
 {
-    private static readonly JsonElement Registry = LoadRegistry();
-
-    public static IEnumerable<JsonElement> ValuedEntries(string category)
+    public static IReadOnlyList<FixtureEntry> ValuedEntries()
     {
-        IEnumerable<JsonElement> entries = Registry.TryGetProperty(category, out var found)
-            ? found.EnumerateArray()
-            : [];
-        return entries.Where(entry =>
-            entry.TryGetProperty("Value", out var value) && value.ValueKind == JsonValueKind.Number
-        );
+        var root = FixturesRoot;
+        return Directory
+            .GetFiles(root, "*.png", SearchOption.AllDirectories)
+            .Select(path => new
+            {
+                Folder = Path.GetRelativePath(root, Path.GetDirectoryName(path)!),
+                Stem = Path.GetFileNameWithoutExtension(path),
+            })
+            .Select(item => Parse(item.Folder, item.Stem))
+            .OrderBy(entry => entry.Folder, StringComparer.Ordinal)
+            .ThenBy(entry => entry.Label, StringComparer.Ordinal)
+            .ToArray();
     }
 
-    public static ImageFrame Load(string category, string image, string field) =>
-        LoadPng(Path.Combine(Directory(category), $"{image}-{field}.png"));
+    public static FixtureEntry Find(Func<FixtureEntry, bool> predicate) =>
+        ValuedEntries().Single(predicate);
+
+    public static ImageFrame Load(Func<FixtureEntry, bool> predicate) => Find(predicate).Load();
 
     internal static ImageFrame LoadPng(string path)
     {
@@ -66,13 +77,20 @@ internal static class ScreenFixtures
         return new ImageFrame(rgba, width, height);
     }
 
-    private static string Directory(string category) =>
-        Path.Combine(AppContext.BaseDirectory, "Screen", "Fixtures", category);
-
-    private static JsonElement LoadRegistry()
+    internal static FixtureEntry Parse(string folder, string stem)
     {
-        var path = Path.Combine(AppContext.BaseDirectory, "Screen", "Fixtures", "registry.json");
-        using var document = JsonDocument.Parse(File.ReadAllText(path));
-        return document.RootElement.Clone();
+        var separator = stem.LastIndexOf('_');
+        if (separator <= 0 || separator == stem.Length - 1)
+        {
+            throw new FormatException($"Fixture '{stem}' must use '<label>_<value>' naming.");
+        }
+
+        var label = stem[..separator];
+        var expected = stem[(separator + 1)..];
+
+        return new FixtureEntry(folder, stem + ".png", label, expected);
     }
+
+    internal static string FixturesRoot =>
+        Path.Combine(AppContext.BaseDirectory, "Screen", "Fixtures");
 }

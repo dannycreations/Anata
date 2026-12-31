@@ -14,7 +14,6 @@
 
   <ItemGroup>
     <None Update="Screen/Fixtures/**/*.png" CopyToOutputDirectory="PreserveNewest" />
-    <None Update="Screen/Fixtures/registry.json" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
 
   <ItemGroup>
