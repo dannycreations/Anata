@@ -14,6 +14,10 @@ internal sealed partial class AdbDevice
 
     private const int MinitouchNormalizedMax = 32767;
 
+    private const int DragStartWaitMs = 100;
+    private const int DragStepWaitMs = 5;
+    private const int DragEndWaitMs = 100;
+
     private readonly SemaphoreSlim _tapGate = new(1, 1);
 
     private Process? _minitouchProcess;
@@ -21,7 +25,6 @@ internal sealed partial class AdbDevice
     private Stream? _minitouchStdin;
 
     private int _minitouchWidth = AppConstants.ScreenWidth;
-
     private int _minitouchHeight = AppConstants.ScreenHeight;
 
     private bool? _minitouchBinaryReady;
@@ -115,6 +118,8 @@ internal sealed partial class AdbDevice
         if (!written)
         {
             WarnInputFallbackOnce();
+            var durationMs =
+                DragStartWaitMs + DragStepCount(x1, y1, x2, y2) * DragStepWaitMs + DragEndWaitMs;
             await RunAsync(
                     DeviceArguments(
                         "shell",
@@ -124,7 +129,7 @@ internal sealed partial class AdbDevice
                         y1.ToString(CultureInfo.InvariantCulture),
                         x2.ToString(CultureInfo.InvariantCulture),
                         y2.ToString(CultureInfo.InvariantCulture),
-                        "350"
+                        durationMs.ToString(CultureInfo.InvariantCulture)
                     ),
                     cancellationToken
                 )
@@ -262,8 +267,11 @@ internal sealed partial class AdbDevice
                 )
             )
             {
+                _minitouchBinaryReady = false;
                 _warnedMinitouchFallback = true;
-                _logger?.Warn("Failed to launch minitouch; falling back to 'adb shell input'");
+                _logger?.Warn(
+                    "Failed to launch minitouch; disabling and falling back to 'adb shell input'"
+                );
                 _logger?.Debug($"cmd='{AppConstants.MinitouchRemotePath} -i' adb='{_adbPath}'");
                 return false;
             }
@@ -304,8 +312,11 @@ internal sealed partial class AdbDevice
                         or System.ComponentModel.Win32Exception
             )
         {
+            _minitouchBinaryReady = false;
             _warnedMinitouchFallback = true;
-            _logger?.Warn("Minitouch initialization failed; falling back to 'adb shell input'");
+            _logger?.Warn(
+                "Minitouch initialization failed; disabling and falling back to 'adb shell input'"
+            );
             _logger?.Debug($"err='{ex.GetType().Name}: {ex.Message}'");
             StopMinitouchProcess();
             return false;
@@ -362,7 +373,8 @@ internal sealed partial class AdbDevice
                     "shell",
                     $"(cp {MinitouchTempRemotePath} {AppConstants.MinitouchRemotePath} 2>/dev/null "
                         + $"|| test -x {AppConstants.MinitouchRemotePath}) "
-                        + $"&& chmod 755 {AppConstants.MinitouchRemotePath}"
+                        + $"&& chmod 755 {AppConstants.MinitouchRemotePath}; "
+                        + $"status=$?; rm -f {MinitouchTempRemotePath}; exit $status"
                 ),
                 cancellationToken
             )
@@ -384,14 +396,16 @@ internal sealed partial class AdbDevice
             $"d 0 {ToNormalized(x, width)} {ToNormalized(y, height)} {MinitouchPressure}\nc\nu 0\nc\n"
         );
 
+    private static int DragStepCount(int x1, int y1, int x2, int y2) =>
+        Math.Max(1, Math.Max(Math.Abs(x2 - x1), Math.Abs(y2 - y1)) / 10);
+
     private static string DragCommands(int x1, int y1, int x2, int y2, int width, int height)
     {
-        var distance = Math.Max(Math.Abs(x2 - x1), Math.Abs(y2 - y1));
-        var steps = Math.Max(1, distance / 10);
+        var steps = DragStepCount(x1, y1, x2, y2);
         var commands = new StringBuilder(96 + steps * 36);
         commands.Append(
             CultureInfo.InvariantCulture,
-            $"d 0 {ToNormalized(x1, width)} {ToNormalized(y1, height)} {MinitouchPressure}\nc\nw 100\n"
+            $"d 0 {ToNormalized(x1, width)} {ToNormalized(y1, height)} {MinitouchPressure}\nc\nw {DragStartWaitMs}\n"
         );
         for (var step = 1; step <= steps; step++)
         {
@@ -399,11 +413,11 @@ internal sealed partial class AdbDevice
             var y = y1 + (y2 - y1) * step / steps;
             commands.Append(
                 CultureInfo.InvariantCulture,
-                $"m 0 {ToNormalized(x, width)} {ToNormalized(y, height)} {MinitouchPressure}\nc\nw 5\n"
+                $"m 0 {ToNormalized(x, width)} {ToNormalized(y, height)} {MinitouchPressure}\nc\nw {DragStepWaitMs}\n"
             );
         }
 
-        commands.Append("u 0\nc\nw 100\n");
+        commands.Append(CultureInfo.InvariantCulture, $"u 0\nc\nw {DragEndWaitMs}\n");
         return commands.ToString();
     }
 

@@ -94,8 +94,10 @@ internal static class CsvWallSearch
         }
 
         var edge = DropGeometry.HomeVillageDiamond.EdgeMidpoint(mainSide);
-        Span<int> distances =
-            candidates.Count <= 256 ? stackalloc int[candidates.Count] : new int[candidates.Count];
+        Span<double> distances =
+            candidates.Count <= 256
+                ? stackalloc double[candidates.Count]
+                : new double[candidates.Count];
 
         var external = candidates[0];
         var externalDistance = EdgeDistance(external, edge);
@@ -113,7 +115,7 @@ internal static class CsvWallSearch
         }
 
         Point? internalWall = null;
-        var internalDistance = int.MaxValue;
+        var internalDistance = double.PositiveInfinity;
         for (var i = 0; i < candidates.Count; i++)
         {
             var distance = distances[i];
@@ -138,18 +140,18 @@ internal static class CsvWallSearch
 
     private static bool IsBetterWall(
         Point candidate,
-        int distance,
+        double distance,
         Point current,
-        int currentDistance
+        double currentDistance
     ) =>
         distance != currentDistance ? distance < currentDistance
         : candidate.X != current.X ? candidate.X < current.X
         : candidate.Y < current.Y;
 
-    private static int EdgeDistance(Point point, Point edge)
+    private static double EdgeDistance(Point point, Point edge)
     {
-        var dx = point.X - edge.X;
-        var dy = point.Y - edge.Y;
-        return (int)Math.Sqrt(dx * dx + dy * dy);
+        var dx = (double)(point.X - edge.X);
+        var dy = (double)(point.Y - edge.Y);
+        return Math.Sqrt(dx * dx + dy * dy);
     }
 }

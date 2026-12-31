@@ -507,30 +507,48 @@ internal sealed partial class AdbDevice : IDisposable
         }
 
         _disposeCts.Cancel();
+        var captureDrained = false;
         try
         {
-            StopAfterDrain(_captureGate, StopScreencapProcess);
+            captureDrained = StopAfterDrain(_captureGate, "captureGate", StopScreencapProcess);
         }
         finally
         {
-            _captureGate.Dispose();
+            if (captureDrained)
+            {
+                _captureGate.Dispose();
+            }
         }
 
+        var tapDrained = false;
         try
         {
-            StopAfterDrain(_tapGate, StopMinitouchProcess);
+            tapDrained = StopAfterDrain(_tapGate, "tapGate", StopMinitouchProcess);
         }
         finally
         {
-            _tapGate.Dispose();
-            _disposeCts.Dispose();
+            if (tapDrained)
+            {
+                _tapGate.Dispose();
+            }
+
+            if (captureDrained && tapDrained)
+            {
+                _disposeCts.Dispose();
+            }
         }
     }
 
-    private static void StopAfterDrain(SemaphoreSlim gate, Action stop)
+    private bool StopAfterDrain(SemaphoreSlim gate, string gateName, Action stop)
     {
-        gate.Wait();
+        if (!gate.Wait(AppConstants.TimeoutMs))
+        {
+            _logger?.Warn($"Timed out waiting for {gateName} during AdbDevice.Dispose()");
+            return false;
+        }
+
         stop();
+        return true;
     }
 
     private bool TryStartPersistentProcess(
@@ -576,6 +594,8 @@ internal sealed partial class AdbDevice : IDisposable
         _screencapReadPosition = 0;
         _screencapReadLength = 0;
         _screencapPendingCarriageReturn = false;
+        _screencapReadBuffer = null;
+        _screencapRawBuffer = null;
         _screencapStdin = null;
         _screencapStdout = null;
         StopProcess(ref _screencapProcess);

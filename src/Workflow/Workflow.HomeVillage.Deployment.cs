@@ -845,62 +845,82 @@ internal sealed partial class HomeVillageWorkflow
         int quantity
     )
     {
-        List<DropTarget> targets = [];
         if (quantity <= 0 || action.Indexes.Count == 0 || action.Vectors.Count == 0)
         {
-            return targets;
+            return [];
         }
 
-        var quantityPerPoint = quantity / action.Indexes.Count;
-        var extra = quantity % action.Indexes.Count;
+        List<DropTarget> targets = [];
+        var (quantityPerIndex, extra) = Math.DivRem(quantity, action.Indexes.Count);
         var activeIndexes = Math.Min(action.Indexes.Count, quantity);
 
-        for (var indexPosition = 0; indexPosition < activeIndexes; indexPosition++)
+        for (var i = 0; i < activeIndexes; i++)
         {
-            var targetQuantity = quantityPerPoint + (indexPosition < extra ? 1 : 0);
-            var index = action.Indexes[indexPosition];
-            if (targetQuantity <= 0 || index < 1)
+            var targetQuantity = quantityPerIndex + (i < extra ? 1 : 0);
+            if (targetQuantity > 0)
             {
-                continue;
+                AddTargetsForIndex(
+                    targets,
+                    action.Vectors,
+                    battle.DropVectors,
+                    action.Indexes[i],
+                    targetQuantity
+                );
             }
+        }
 
-            var addedForIndex = false;
-            for (var vectorIndex = 0; vectorIndex < action.Vectors.Count; vectorIndex++)
+        AssignIndexChangeDelays(targets, action.IndexChangeDelay, Random.Shared);
+        return targets;
+    }
+
+    private static void AddTargetsForIndex(
+        List<DropTarget> targets,
+        IReadOnlyList<string> vectors,
+        IReadOnlyDictionary<string, IReadOnlyList<Point>> dropVectors,
+        int index,
+        int quantity,
+        int maxTargets = int.MaxValue
+    )
+    {
+        if (index < 1)
+        {
+            return;
+        }
+
+        for (var i = 0; i < vectors.Count && targets.Count < maxTargets; i++)
+        {
+            var label = vectors[i];
+            if (dropVectors.TryGetValue(label, out var points) && index <= points.Count)
             {
-                var label = action.Vectors[vectorIndex];
-                if (
-                    !battle.DropVectors.TryGetValue(label, out var labelPoints)
-                    || index > labelPoints.Count
-                )
-                {
-                    continue;
-                }
-
-                if (targets.Count > 0 && !addedForIndex)
-                {
-                    targets[^1] = targets[^1] with
-                    {
-                        ChangePointDelayMs = PickDelayOrFallback(
-                            action.IndexChangeDelay,
-                            Random.Shared
-                        ),
-                    };
-                }
-
                 targets.Add(
                     new DropTarget(
                         label,
                         index,
-                        labelPoints[index - 1],
-                        targetQuantity,
+                        points[index - 1],
+                        quantity,
                         ChangePointDelayMs: null
                     )
                 );
-                addedForIndex = true;
             }
         }
+    }
 
-        return targets;
+    private static void AssignIndexChangeDelays(
+        List<DropTarget> targets,
+        CsvRange indexChangeDelay,
+        Random random
+    )
+    {
+        for (var i = 0; i + 1 < targets.Count; i++)
+        {
+            if (targets[i + 1].Index != targets[i].Index)
+            {
+                targets[i] = targets[i] with
+                {
+                    ChangePointDelayMs = PickDelayOrFallback(indexChangeDelay, random),
+                };
+            }
+        }
     }
 
     private async Task<int> DeployTargetsAsync(
@@ -2091,31 +2111,16 @@ internal sealed partial class HomeVillageWorkflow
         }
 
         List<DropTarget> targets = [];
-        foreach (var index in action.Indexes)
+        for (var i = 0; i < action.Indexes.Count && targets.Count < totalQuantity; i++)
         {
-            if (index < 1)
-            {
-                continue;
-            }
-
-            foreach (var vector in action.Vectors)
-            {
-                if (!dropVectors.TryGetValue(vector, out var points) || index > points.Count)
-                {
-                    continue;
-                }
-
-                targets.Add(new DropTarget(vector, index, points[index - 1], 0, null));
-                if (targets.Count == totalQuantity)
-                {
-                    break;
-                }
-            }
-
-            if (targets.Count == totalQuantity)
-            {
-                break;
-            }
+            AddTargetsForIndex(
+                targets,
+                action.Vectors,
+                dropVectors,
+                action.Indexes[i],
+                quantity: 0,
+                maxTargets: totalQuantity
+            );
         }
 
         if (targets.Count == 0)
@@ -2123,24 +2128,13 @@ internal sealed partial class HomeVillageWorkflow
             return [];
         }
 
-        var quantityPerTarget = totalQuantity / targets.Count;
-        var extra = totalQuantity % targets.Count;
-        for (var index = 0; index < targets.Count; index++)
+        var (quantityPerTarget, extra) = Math.DivRem(totalQuantity, targets.Count);
+        for (var i = 0; i < targets.Count; i++)
         {
-            var target = targets[index];
-            var targetQuantity = quantityPerTarget + (index < extra ? 1 : 0);
-            int? changeDelay =
-                index + 1 < targets.Count && targets[index + 1].Index != target.Index
-                    ? PickDelayOrFallback(action.IndexChangeDelay, random)
-                    : null;
-
-            targets[index] = target with
-            {
-                Quantity = targetQuantity,
-                ChangePointDelayMs = changeDelay,
-            };
+            targets[i] = targets[i] with { Quantity = quantityPerTarget + (i < extra ? 1 : 0) };
         }
 
+        AssignIndexChangeDelays(targets, action.IndexChangeDelay, random);
         return targets;
     }
 

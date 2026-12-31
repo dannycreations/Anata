@@ -361,7 +361,20 @@ internal sealed class WorkflowContext(
                 return (false, default, null);
             }
 
-            var content = File.ReadAllText(scriptPath);
+            string content;
+            try
+            {
+                content = File.ReadAllText(scriptPath);
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            {
+                WarnZoomOnce(
+                    "Could not read zoom script; skipping zoom-out",
+                    $"path='{scriptPath}' err='{ex.GetType().Name}: {ex.Message}'"
+                );
+                return (false, default, null);
+            }
+
             if (string.IsNullOrWhiteSpace(content))
             {
                 WarnZoomOnce("Zoom script is empty; skipping zoom-out", $"path='{scriptPath}'");

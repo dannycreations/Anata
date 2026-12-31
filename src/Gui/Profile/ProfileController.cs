@@ -754,9 +754,15 @@ internal sealed class ProfileController : IDisposable
         {
             return ConfigManager.Load(path).EmulatorInstance;
         }
-        catch (Exception)
+        catch (Exception ex)
+            when (ex
+                    is IOException
+                        or UnauthorizedAccessException
+                        or ArgumentException
+                        or NotSupportedException
+            )
         {
-            // A malformed profile must not make the list unreadable.
+            // An unreadable profile config must not make the list unreadable.
             return "";
         }
     }

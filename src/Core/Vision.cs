@@ -710,13 +710,15 @@ internal sealed class Vision : IDisposable
             return false;
         }
 
-        searchArea = spec.Roi is { } specRoi ? ResolveRoi(specRoi, frame) : methodArea;
+        searchArea = spec.Roi is { } specRoi
+            ? Rectangle.Intersect(methodArea, specRoi)
+            : methodArea;
         if (searchArea.Width <= 0 || searchArea.Height <= 0)
         {
             if (spec.Roi is { Width: > 0, Height: > 0 } originalRoi)
             {
                 _logger?.Debug(
-                    $"Skipping template='{spec.Key}': roi={originalRoi.X},{originalRoi.Y},{originalRoi.Width}x{originalRoi.Height} clipped outside frame={frame.Width}x{frame.Height}"
+                    $"Skipping template='{spec.Key}': roi={originalRoi.X},{originalRoi.Y},{originalRoi.Width}x{originalRoi.Height} clipped outside searchArea={methodArea.X},{methodArea.Y},{methodArea.Width}x{methodArea.Height}"
                 );
             }
             variants = [];
@@ -953,8 +955,11 @@ internal sealed class Vision : IDisposable
     private static double OverlapRatio(Rectangle first, Rectangle second)
     {
         var intersection = Rectangle.Intersect(first, second);
-        var area = (double)first.Width * first.Height;
-        return area <= 0 ? 0 : (double)intersection.Width * intersection.Height / area;
+        var minArea = Math.Min(
+            (double)first.Width * first.Height,
+            (double)second.Width * second.Height
+        );
+        return minArea <= 0 ? 0 : (double)intersection.Width * intersection.Height / minArea;
     }
 
     private static void Suppress(

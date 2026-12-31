@@ -63,6 +63,8 @@ internal sealed class BlueStacksResolution(
         const int targetWidth = AppConstants.ScreenWidth;
         const int targetHeight = AppConstants.ScreenHeight;
         var timer = Stopwatch.StartNew();
+        var zoomPreResized = false;
+        var resizeAttempt = 0;
         var lastWidth = 0;
         var lastHeight = 0;
         var adjustedHeightOnAttempt2 = false;
@@ -130,30 +132,6 @@ internal sealed class BlueStacksResolution(
                 return (width, height);
             }
 
-            if (attempt == 0)
-            {
-                logger.Debug(
-                    $"Resizing emulator window client={width}x{height} target={targetWidth}x{targetHeight} timeoutMs={AppConstants.TimeoutMs}"
-                );
-                if (
-                    await ZoomPreResizeAsync(host, width, height, cancellationToken)
-                        .ConfigureAwait(false)
-                )
-                {
-                    resized = true;
-                    if (TryGetClient(out var zoomWidth, out var zoomHeight, out var zoomHost))
-                    {
-                        width = zoomWidth;
-                        height = zoomHeight;
-                        host = zoomHost;
-                        if (IsTargetReached(width, height, attempt))
-                        {
-                            return (width, height);
-                        }
-                    }
-                }
-            }
-
             if (
                 !BlueStacksWindow.TryGetSize(
                     host,
@@ -173,8 +151,60 @@ internal sealed class BlueStacksResolution(
                 continue;
             }
 
+            if (!zoomPreResized)
+            {
+                zoomPreResized = true;
+                logger.Debug(
+                    $"Resizing emulator window client={width}x{height} target={targetWidth}x{targetHeight} timeoutMs={AppConstants.TimeoutMs}"
+                );
+                if (
+                    await ZoomPreResizeAsync(
+                            host,
+                            width,
+                            height,
+                            windowWidth,
+                            windowHeight,
+                            cancellationToken
+                        )
+                        .ConfigureAwait(false)
+                )
+                {
+                    resized = true;
+                    if (TryGetClient(out var zoomWidth, out var zoomHeight, out var zoomHost))
+                    {
+                        width = zoomWidth;
+                        height = zoomHeight;
+                        host = zoomHost;
+                        if (IsTargetReached(width, height, attempt))
+                        {
+                            return (width, height);
+                        }
+                    }
+
+                    if (
+                        !BlueStacksWindow.TryGetSize(
+                            host,
+                            client: false,
+                            out windowWidth,
+                            out windowHeight
+                        )
+                    )
+                    {
+                        logger.Debug(
+                            $"Resize attempt={attempt + 1} getWindowRectFailed host=0x{host:X} elapsed={timer.Elapsed.TotalSeconds:0.0}s/{AppConstants.TimeoutMs / 1000}s"
+                        );
+                        if (!await DelayOrTimeoutAsync().ConfigureAwait(false))
+                        {
+                            break;
+                        }
+                        continue;
+                    }
+                }
+            }
+
+            var currentResizeAttempt = resizeAttempt++;
             (int Width, int Height)? clientSize =
-                attempt == 0
+                currentResizeAttempt == 0
                 && BlueStacksWindow.TryGetSize(
                     host,
                     client: true,
@@ -186,7 +216,7 @@ internal sealed class BlueStacksResolution(
 
             var (targetWindowWidth, targetWindowHeight, expectControlResize) =
                 ComputeTargetWindowSize(
-                    attempt,
+                    currentResizeAttempt,
                     width,
                     height,
                     windowWidth,
@@ -319,21 +349,11 @@ internal sealed class BlueStacksResolution(
         IntPtr host,
         int width,
         int height,
+        int windowWidth,
+        int windowHeight,
         CancellationToken cancellationToken
     )
     {
-        if (
-            !BlueStacksWindow.TryGetSize(
-                host,
-                client: false,
-                out var windowWidth,
-                out var windowHeight
-            )
-        )
-        {
-            return false;
-        }
-
         var zoom =
             (
                 (double)AppConstants.ScreenWidth / Math.Max(1, width)

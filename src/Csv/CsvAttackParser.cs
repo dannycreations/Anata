@@ -140,6 +140,12 @@ internal static partial class CsvAttackParser
             );
         }
         catch (Exception ex)
+            when (ex
+                    is IOException
+                        or UnauthorizedAccessException
+                        or ArgumentException
+                        or NotSupportedException
+            )
         {
             logger?.Error($"Failed to parse attack script '{path}'", ex);
             return CsvAttackScript.Empty;

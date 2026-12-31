@@ -503,6 +503,8 @@ internal sealed class LogController
 
     private static IReadOnlyList<string> ReadTodaysLogTail(string profileDirectory)
     {
+        const int ChunkSize = 8192;
+
         var logDirectory = Path.Combine(profileDirectory, ProfileManager.LogsDirectoryName);
         var fileName = Logger.FileNameFor(DateOnly.FromDateTime(DateTime.Today));
         var path = Path.Combine(logDirectory, fileName);
@@ -525,10 +527,59 @@ internal sealed class LogController
                 FileAccess.Read,
                 FileShare.ReadWrite
             );
-            using var reader = new StreamReader(stream, Encoding.UTF8);
+            var fileLength = stream.Length;
+            if (fileLength == 0)
+            {
+                return [];
+            }
+
+            // Scan backward by ASCII '\n' (never part of a multi-byte UTF-8 sequence)
+            // so reading a large log file only decodes the tail.
+            var position = fileLength;
+            var newlineCount = 0;
+            var skipTrailingNewline = true;
+            var startOffset = 0L;
+            var buffer = new byte[ChunkSize];
+
+            while (position > 0 && startOffset == 0)
+            {
+                var readLength = (int)Math.Min(ChunkSize, position);
+                position -= readLength;
+                stream.Position = position;
+                stream.ReadExactly(buffer.AsSpan(0, readLength));
+
+                for (var i = readLength - 1; i >= 0; i--)
+                {
+                    if (buffer[i] != (byte)'\n')
+                    {
+                        skipTrailingNewline = false;
+                        continue;
+                    }
+
+                    if (skipTrailingNewline)
+                    {
+                        skipTrailingNewline = false;
+                        continue;
+                    }
+
+                    newlineCount++;
+                    if (newlineCount == MaxLogLines)
+                    {
+                        startOffset = position + i + 1;
+                        break;
+                    }
+                }
+            }
+
+            stream.Position = startOffset;
+            using var reader = new StreamReader(
+                stream,
+                Encoding.UTF8,
+                detectEncodingFromByteOrderMarks: startOffset == 0
+            );
 
             Queue<string> tail = new(MaxLogLines);
-            var truncated = false;
+            var truncated = startOffset > 0;
             while (reader.ReadLine() is { } line)
             {
                 if (tail.Count == MaxLogLines)
