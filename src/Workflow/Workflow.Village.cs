@@ -21,21 +21,56 @@ internal sealed record VillageResources(
     )
     {
         ArgumentNullException.ThrowIfNull(frame);
-        var gold = ReadOptionalLoot(frame, ScreenCatalog.VillageGold, cancellationToken);
-        var elixir = ReadOptionalLoot(frame, ScreenCatalog.VillageElixir, cancellationToken);
+        var gold = Reader.ReadNumber(frame, ScreenCatalog.VillageGold, cancellationToken);
+        var elixir = Reader.ReadNumber(frame, ScreenCatalog.VillageElixir, cancellationToken);
         var hasDarkElixir = Vision.MatchPixels(frame, ScreenCatalog.VillageHasDarkElixir);
         var darkElixir = hasDarkElixir
-            ? ReadOptionalLoot(frame, ScreenCatalog.VillageDarkElixir, cancellationToken)
+            ? Reader.ReadNumber(frame, ScreenCatalog.VillageDarkElixir, cancellationToken)
             : null;
         var gemsRegion = hasDarkElixir
             ? ScreenCatalog.VillageGemsWithDarkElixir
             : ScreenCatalog.VillageGemsWithoutDarkElixir;
-        var gems = ReadOptionalLoot(frame, gemsRegion, cancellationToken);
-        var buildersRead = Reader.ReadBuilders(frame, cancellationToken);
-        (int Free, int Total)? builders = buildersRead.Valid
-            ? (buildersRead.Free, buildersRead.Total)
-            : null;
+        var gems = Reader.ReadNumber(frame, gemsRegion, cancellationToken);
+        var builders = ReadBuilders(frame, cancellationToken);
         return new VillageResources(gold, elixir, darkElixir, gems, builders, hasDarkElixir);
+    }
+
+    public static (int Free, int Total)? ReadBuilders(
+        ImageFrame frame,
+        CancellationToken cancellationToken = default
+    )
+    {
+        var text = Reader.Default.Read(
+            frame,
+            ScreenCatalog.VillageBuilder,
+            cancellationToken: cancellationToken
+        );
+        if (string.IsNullOrWhiteSpace(text))
+            return null;
+
+        var parts = text.Split('/');
+        if (
+            parts.Length != 2
+            || !int.TryParse(
+                parts[0].Trim(),
+                NumberStyles.None,
+                CultureInfo.InvariantCulture,
+                out var free
+            )
+            || !int.TryParse(
+                parts[1].Trim(),
+                NumberStyles.None,
+                CultureInfo.InvariantCulture,
+                out var total
+            )
+            || total < 1
+            || free > total
+        )
+        {
+            return null;
+        }
+
+        return (free, total);
     }
 
     public static string FormatAmount(long? value) =>
@@ -45,16 +80,6 @@ internal sealed record VillageResources(
         builders is { } b
             ? string.Create(CultureInfo.InvariantCulture, $"{b.Free}/{b.Total}")
             : "-";
-
-    private static long? ReadOptionalLoot(
-        ImageFrame frame,
-        Rectangle region,
-        CancellationToken cancellationToken
-    )
-    {
-        var (value, valid) = Reader.ReadLoot(frame, region, cancellationToken);
-        return valid ? value : null;
-    }
 }
 
 internal enum BoatWaitResult

@@ -91,11 +91,6 @@ internal static class EndBattleHandler
             return;
         }
 
-        if (ctx.LastDamage is { } lastDamage)
-        {
-            report = report with { Damage = lastDamage };
-        }
-
         EndBattleReport.Log(ctx.Logger, report);
         ctx.RecordAttack(report);
     }
@@ -129,11 +124,11 @@ internal sealed record EndBattleResult(
     long Elixir,
     long? DarkElixir,
     int Stars,
+    int? Damage,
     long BonusPercent,
     long? BonusGold,
     long? BonusElixir,
-    long? BonusDarkElixir,
-    int? Damage = null
+    long? BonusDarkElixir
 );
 
 internal static class EndBattleReport
@@ -151,16 +146,7 @@ internal static class EndBattleReport
             frame ??= await capture(cancellationToken).ConfigureAwait(false);
             if (TryReadCore(frame, cancellationToken, out var gold, out var elixir, out var stars))
             {
-                // Bonus loot is only presented on reports with at least one star.
-                var bonusPercent =
-                    stars >= 1
-                        ? Reader.ReadBonusPercent(
-                            frame,
-                            ScreenCatalog.EndBattleBonusPercent,
-                            cancellationToken
-                        )
-                        : 0L;
-                return CompleteReport(frame, gold, elixir, stars, bonusPercent, cancellationToken);
+                return CompleteReport(frame, gold, elixir, stars, cancellationToken);
             }
 
             if (timer.ElapsedMilliseconds >= AppConstants.TimeoutMs)
@@ -178,47 +164,44 @@ internal static class EndBattleReport
         long gold,
         long elixir,
         int stars,
-        long bonusPercent,
         CancellationToken cancellationToken
     )
     {
-        var darkElixir = ReadOptionalLoot(frame, cancellationToken);
+        var darkElixir = Vision.MatchPixels(frame, ScreenCatalog.EndBattleHasDarkElixir)
+            ? Reader.ReadNumber(frame, ScreenCatalog.EndBattleDarkElixir, cancellationToken)
+            : null;
+        int? damage = Reader.ReadNumber(frame, ScreenCatalog.EndBattlePercent, cancellationToken)
+            is { } percent
+                and <= 100
+            ? (int)percent
+            : null;
+        // Bonus loot is only presented on reports with at least one star.
+        var bonusPercent =
+            stars >= 1
+                ? Reader.ReadNumber(frame, ScreenCatalog.EndBattleBonusPercent, cancellationToken)
+                    ?? 0L
+                : 0L;
         long? bonusGold = null;
         long? bonusElixir = null;
         long? bonusDarkElixir = null;
 
-        if (bonusPercent > 0)
+        if (
+            bonusPercent > 0
+            && Reader.ReadNumber(frame, ScreenCatalog.EndBattleBonusGold, cancellationToken)
+                is { } readBonusGold
+            && Reader.ReadNumber(frame, ScreenCatalog.EndBattleBonusElixir, cancellationToken)
+                is { } readBonusElixir
+        )
         {
-            var readBonusGold = Reader.ReadLoot(
-                frame,
-                ScreenCatalog.EndBattleBonusGold,
-                cancellationToken
-            );
-            if (readBonusGold.Valid)
+            bonusGold = readBonusGold;
+            bonusElixir = readBonusElixir;
+            if (Vision.MatchPixels(frame, ScreenCatalog.EndBattleBonusHasDarkElixir))
             {
-                var readBonusElixir = Reader.ReadLoot(
+                bonusDarkElixir = Reader.ReadNumber(
                     frame,
-                    ScreenCatalog.EndBattleBonusElixir,
+                    ScreenCatalog.EndBattleBonusDarkElixir,
                     cancellationToken
                 );
-                if (readBonusElixir.Valid)
-                {
-                    bonusGold = readBonusGold.Value;
-                    bonusElixir = readBonusElixir.Value;
-
-                    if (Vision.MatchPixels(frame, ScreenCatalog.EndBattleBonusHasDarkElixir))
-                    {
-                        var readBonusDark = Reader.ReadLoot(
-                            frame,
-                            ScreenCatalog.EndBattleBonusDarkElixir,
-                            cancellationToken
-                        );
-                        if (readBonusDark.Valid)
-                        {
-                            bonusDarkElixir = readBonusDark.Value;
-                        }
-                    }
-                }
             }
         }
 
@@ -227,6 +210,7 @@ internal static class EndBattleReport
             elixir,
             darkElixir,
             stars,
+            damage,
             bonusPercent,
             bonusGold,
             bonusElixir,
@@ -264,36 +248,26 @@ internal static class EndBattleReport
         out int stars
     )
     {
-        var goldRead = Reader.ReadLoot(frame, ScreenCatalog.EndBattleGold, cancellationToken);
-        gold = goldRead.Value;
-        if (!goldRead.Valid)
+        if (Reader.ReadNumber(frame, ScreenCatalog.EndBattleGold, cancellationToken) is not { } g)
         {
+            gold = 0;
             elixir = 0;
             stars = 0;
             return false;
         }
 
-        var elixirRead = Reader.ReadLoot(frame, ScreenCatalog.EndBattleElixir, cancellationToken);
-        elixir = elixirRead.Value;
-        if (!elixirRead.Valid)
+        if (Reader.ReadNumber(frame, ScreenCatalog.EndBattleElixir, cancellationToken) is not { } e)
         {
+            gold = 0;
+            elixir = 0;
             stars = 0;
             return false;
         }
 
+        gold = g;
+        elixir = e;
         stars = CountStars(frame);
         return true;
-    }
-
-    private static long? ReadOptionalLoot(ImageFrame frame, CancellationToken cancellationToken)
-    {
-        if (!Vision.MatchPixels(frame, ScreenCatalog.EndBattleHasDarkElixir))
-        {
-            return null;
-        }
-
-        var read = Reader.ReadLoot(frame, ScreenCatalog.EndBattleDarkElixir, cancellationToken);
-        return read.Valid ? read.Value : null;
     }
 
     private static int CountStars(ImageFrame frame)

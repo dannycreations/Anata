@@ -6,8 +6,6 @@ namespace Anata.Core;
 
 internal sealed class Reader
 {
-    private const string Digits = "0123456789";
-
     private static readonly Lazy<Reader> Shared = new(LoadDefault);
 
     private readonly Decoder decoder;
@@ -25,7 +23,7 @@ internal sealed class Reader
         return new Reader(stream);
     }
 
-    internal static Reader Default => Shared.Value;
+    public static Reader Default => Shared.Value;
 
     internal string Read(
         ImageFrame frame,
@@ -50,123 +48,19 @@ internal sealed class Reader
         );
     }
 
-    public static (long Value, bool Valid) ReadLoot(
+    public static long? ReadNumber(
         ImageFrame frame,
         Rectangle region,
         CancellationToken cancellationToken = default
     )
     {
-        var text = Default.Read(frame, region, cancellationToken: cancellationToken);
-        var value = TryParseLong(text);
-        return value is { } parsed ? (parsed, true) : (0L, false);
-    }
-
-    public static int ReadBonusPercent(
-        ImageFrame frame,
-        Rectangle region,
-        CancellationToken cancellationToken = default
-    ) => TryParseDigits(Default.Read(frame, region, Digits, cancellationToken)) ?? 0;
-
-    public static string ReadDamageText(
-        ImageFrame frame,
-        CancellationToken cancellationToken = default
-    ) => Default.Read(frame, ScreenCatalog.BattlePercent, Digits, cancellationToken);
-
-    public static string ReadQuantity(
-        ImageFrame frame,
-        Rectangle region,
-        CancellationToken cancellationToken = default
-    ) => Default.Read(frame, region, Digits, cancellationToken);
-
-    public static (int Free, int Total, bool Valid) ReadBuilders(
-        ImageFrame frame,
-        CancellationToken cancellationToken = default
-    ) =>
-        ParseBuilders(
-            Default.Read(frame, ScreenCatalog.VillageBuilder, cancellationToken: cancellationToken)
-        );
-
-    public static int ParseQuantity(string? text)
-    {
-        if (string.IsNullOrEmpty(text))
-            return 0;
-
-        long value = 0;
-        foreach (var character in text)
+        var text = Default.Read(frame, region, "0123456789", cancellationToken);
+        if (text.Contains(' '))
         {
-            if (character is >= '0' and <= '9')
-            {
-                value = (value * 10) + (character - '0');
-                if (value > int.MaxValue)
-                    return 0;
-            }
+            text = text.Replace(" ", "", StringComparison.Ordinal);
         }
-
-        return (int)value;
-    }
-
-    public static int ParseDamage(string? text) => Math.Clamp(ParseQuantity(text), 0, 100);
-
-    public static int? TryParseDigits(string? text) =>
-        TryParseLong(text) is { } value && value <= int.MaxValue ? (int)value : null;
-
-    public static (int Free, int Total, bool Valid) ParseBuilders(string? text)
-    {
-        if (string.IsNullOrWhiteSpace(text))
-            return (0, 0, false);
-
-        var parts = text.Split('/');
-        if (
-            parts.Length != 2
-            || !int.TryParse(
-                parts[0].Trim(),
-                NumberStyles.None,
-                CultureInfo.InvariantCulture,
-                out var free
-            )
-            || !int.TryParse(
-                parts[1].Trim(),
-                NumberStyles.None,
-                CultureInfo.InvariantCulture,
-                out var total
-            )
-        )
-        {
-            return (0, 0, false);
-        }
-
-        var valid = total >= 1 && free <= total;
-        return valid ? (free, total, true) : (0, 0, false);
-    }
-
-    public static long? TryParseLong(string? text)
-    {
-        if (string.IsNullOrWhiteSpace(text))
-            return null;
-
-        var span = text.AsSpan().Trim();
-        if (span[0] == '+')
-            span = span[1..];
-
-        long value = 0;
-        var hasDigits = false;
-        foreach (var character in span)
-        {
-            if (character is >= '0' and <= '9')
-            {
-                hasDigits = true;
-                var digit = character - '0';
-                if (value > (long.MaxValue - digit) / 10)
-                    return null;
-
-                value = (value * 10) + digit;
-            }
-            else if (character is not (' ' or '\t' or '\r' or '\n'))
-            {
-                return null;
-            }
-        }
-
-        return hasDigits ? value : null;
+        return long.TryParse(text, NumberStyles.None, CultureInfo.InvariantCulture, out var value)
+            ? value
+            : null;
     }
 }

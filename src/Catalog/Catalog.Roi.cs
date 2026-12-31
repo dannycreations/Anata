@@ -39,6 +39,7 @@ internal static partial class ScreenCatalog
     public static Rectangle EndBattleGold => new(320, 330, 138, 22);
     public static Rectangle EndBattleElixir => new(320, 371, 138, 22);
     public static Rectangle EndBattleDarkElixir => new(350, 412, 108, 22);
+    public static Rectangle EndBattlePercent => new(399, 143, 64, 24);
     public static Rectangle EndBattleBonusGold => new(660, 363, 88, 20);
     public static Rectangle EndBattleBonusElixir => new(660, 394, 88, 20);
     public static Rectangle EndBattleBonusDarkElixir => new(695, 426, 73, 20);

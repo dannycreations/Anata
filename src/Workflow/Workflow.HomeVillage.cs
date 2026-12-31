@@ -14,11 +14,10 @@ internal sealed partial class HomeVillageWorkflow(BattleOptionsHandler battleOpt
     {
         public bool Initialized { get; set; }
         public bool DarkPresent { get; set; }
-        public (long Value, bool Valid) Gold { get; set; }
-        public (long Value, bool Valid) Elixir { get; set; }
-        public (long Value, bool Valid) Dark { get; set; }
-        public string DamageText { get; set; } = string.Empty;
-        public long Damage { get; set; }
+        public long? Gold { get; set; }
+        public long? Elixir { get; set; }
+        public long? Dark { get; set; }
+        public int? Damage { get; set; }
         public long WaitMs { get; set; }
         public string WaitReason { get; set; } = string.Empty;
         public long WaitStartMs { get; set; }
@@ -104,7 +103,6 @@ internal sealed partial class HomeVillageWorkflow(BattleOptionsHandler battleOpt
         var entryFrameFresh = true;
         if (_battle is null)
         {
-            ctx.LastDamage = null;
             if (!_baseAccepted)
             {
                 // Started mid-battle without scouting (EndBattleButton visible, NextButton absent):
@@ -442,14 +440,8 @@ internal sealed partial class HomeVillageWorkflow(BattleOptionsHandler battleOpt
         monitor.LastTickMs = battleElapsedMs;
 
         var needsLootReads = ctx.Config.StopAtkNoLootEnable || ctx.Config.StopAtkNoResources;
-
-        var damageText = Reader.ReadDamageText(frame, cancellationToken);
-        var damage = 0;
-        if (damageText.Length > 0)
-        {
-            damage = Reader.ParseDamage(damageText);
-            ctx.LastDamage = damage;
-        }
+        var needsDamageReads =
+            ctx.Config.StopAtkPctHigherEnable || ctx.Config.StopAtkPctNoChangeEnable;
 
         var starExitReason =
             ctx.Config.StopAtkTwoStars && Vision.MatchPixels(frame, ScreenCatalog.BattleStar2)
@@ -462,52 +454,58 @@ internal sealed partial class HomeVillageWorkflow(BattleOptionsHandler battleOpt
             return RequestEarlyEnd(ctx, battle, $"Ending battle ({starExitReason})");
         }
 
-        if (ctx.Config.StopAtkPctHigherEnable && damage > ctx.Config.StopAtkPctHigherAmt)
+        var damage = needsDamageReads ? ReadBattlePercent(frame, cancellationToken) : null;
+        if (
+            ctx.Config.StopAtkPctHigherEnable
+            && damage is { } currentDamage
+            && currentDamage > ctx.Config.StopAtkPctHigherAmt
+        )
         {
             return RequestEarlyEnd(
                 ctx,
                 battle,
                 $"Ending battle (damage>{ctx.Config.StopAtkPctHigherAmt}%)",
-                $"damage={damage}% ocr='{damageText}'"
+                $"damage={currentDamage}%"
             );
         }
 
         var gold = needsLootReads
-            ? Reader.ReadLoot(frame, ScreenCatalog.BattleGold, cancellationToken)
-            : default;
+            ? Reader.ReadNumber(frame, ScreenCatalog.BattleGold, cancellationToken)
+            : null;
         var elixir =
-            needsLootReads && (!monitor.Initialized || gold.Valid)
-                ? Reader.ReadLoot(frame, ScreenCatalog.BattleElixir, cancellationToken)
-                : default;
+            needsLootReads && (!monitor.Initialized || gold.HasValue)
+                ? Reader.ReadNumber(frame, ScreenCatalog.BattleElixir, cancellationToken)
+                : null;
         if (!monitor.Initialized)
         {
             var initialDarkRead = needsLootReads
-                ? Reader.ReadLoot(frame, ScreenCatalog.BattleDarkElixir, cancellationToken)
-                : default;
+                ? Reader.ReadNumber(frame, ScreenCatalog.BattleDarkElixir, cancellationToken)
+                : null;
             monitor.DarkPresent =
                 needsLootReads
                 && (
-                    initialDarkRead.Valid
+                    initialDarkRead.HasValue
                     || Vision.MatchPixels(frame, ScreenCatalog.BattleHasDarkElixir)
                 );
             monitor.Gold = gold;
             monitor.Elixir = elixir;
-            monitor.Dark = monitor.DarkPresent ? initialDarkRead : default;
+            monitor.Dark = monitor.DarkPresent ? initialDarkRead : null;
         }
 
         var dark =
-            monitor.Initialized && monitor.DarkPresent && gold.Valid && elixir.Valid
-                ? Reader.ReadLoot(frame, ScreenCatalog.BattleDarkElixir, cancellationToken)
+            monitor.Initialized && monitor.DarkPresent && gold.HasValue && elixir.HasValue
+                ? Reader.ReadNumber(frame, ScreenCatalog.BattleDarkElixir, cancellationToken)
                 : monitor.Dark;
         var lootValid =
-            !needsLootReads || (gold.Valid && elixir.Valid && (!monitor.DarkPresent || dark.Valid));
+            !needsLootReads
+            || (gold.HasValue && elixir.HasValue && (!monitor.DarkPresent || dark.HasValue));
 
         if (
             ctx.Config.StopAtkNoResources
             && lootValid
-            && gold.Value == 0
-            && elixir.Value == 0
-            && dark.Value == 0
+            && gold == 0
+            && elixir == 0
+            && (!monitor.DarkPresent || dark == 0)
         )
         {
             return RequestEarlyEnd(ctx, battle, "Ending battle (no resources left)");
@@ -515,11 +513,10 @@ internal sealed partial class HomeVillageWorkflow(BattleOptionsHandler battleOpt
 
         if (!monitor.Initialized)
         {
-            monitor.DamageText = damageText;
             monitor.Damage = damage;
             (monitor.WaitMs, monitor.WaitReason) = SelectMonitorWaitWindow(
                 ctx,
-                monitor.DamageText,
+                monitor.Damage,
                 battleElapsedMs
             );
             monitor.WaitStartMs = battleElapsedMs;
@@ -527,7 +524,7 @@ internal sealed partial class HomeVillageWorkflow(BattleOptionsHandler battleOpt
             monitor.Initialized = true;
             ctx.Logger.Info("Monitoring battle");
             ctx.Logger.Debug(
-                $"baseline {FormatMonitorStatus(monitor.WaitMs, 0, monitor.Gold, monitor.Elixir, monitor.Dark, monitor.DamageText)} reason='{monitor.WaitReason}' darkPresent={monitor.DarkPresent} lootValid={lootValid}"
+                $"baseline {FormatMonitorStatus(monitor.WaitMs, 0, monitor.Gold, monitor.Elixir, monitor.Dark, monitor.Damage)} reason='{monitor.WaitReason}' darkPresent={monitor.DarkPresent} lootValid={lootValid}"
             );
             return pollDelayMs;
         }
@@ -538,7 +535,7 @@ internal sealed partial class HomeVillageWorkflow(BattleOptionsHandler battleOpt
             {
                 monitor.InvalidSinceMs = battleElapsedMs;
                 ctx.Logger.Debug(
-                    $"Loot OCR turned invalid goldValid={gold.Valid} elixirValid={elixir.Valid} darkPresent={monitor.DarkPresent} darkValid={dark.Valid}; timeout={AppConstants.Timeout5Ms / 1000}s"
+                    $"Loot OCR turned invalid goldValid={gold.HasValue} elixirValid={elixir.HasValue} darkPresent={monitor.DarkPresent} darkValid={dark.HasValue}; timeout={AppConstants.Timeout5Ms / 1000}s"
                 );
             }
             else if (battleElapsedMs - monitor.InvalidSinceMs.Value >= AppConstants.Timeout5Ms)
@@ -573,11 +570,9 @@ internal sealed partial class HomeVillageWorkflow(BattleOptionsHandler battleOpt
             monitor.Dark = dark;
         }
 
-        var damageChanged =
-            damageText.Length > 0 && (monitor.DamageText.Length == 0 || monitor.Damage != damage);
+        var damageChanged = damage.HasValue && monitor.Damage != damage;
         if (damageChanged)
         {
-            monitor.DamageText = damageText;
             monitor.Damage = damage;
         }
 
@@ -586,11 +581,11 @@ internal sealed partial class HomeVillageWorkflow(BattleOptionsHandler battleOpt
         if (damageReset || lootReset)
         {
             ctx.Logger.Debug(
-                $"{(damageReset ? "damage_changed" : "loot_changed")} {FormatMonitorStatus(monitor.WaitMs, battleElapsedMs - monitor.WaitStartMs, monitor.Gold, monitor.Elixir, monitor.Dark, monitor.DamageText)}"
+                $"{(damageReset ? "damage_changed" : "loot_changed")} {FormatMonitorStatus(monitor.WaitMs, battleElapsedMs - monitor.WaitStartMs, monitor.Gold, monitor.Elixir, monitor.Dark, monitor.Damage)}"
             );
             (monitor.WaitMs, monitor.WaitReason) = SelectMonitorWaitWindow(
                 ctx,
-                monitor.DamageText,
+                monitor.Damage,
                 battleElapsedMs
             );
             monitor.WaitStartMs = battleElapsedMs;
@@ -599,7 +594,7 @@ internal sealed partial class HomeVillageWorkflow(BattleOptionsHandler battleOpt
         else if (battleElapsedMs - monitor.LastStatusLogMs >= AppConstants.TimeoutMs)
         {
             ctx.Logger.Debug(
-                $"progress {FormatMonitorStatus(monitor.WaitMs, battleElapsedMs - monitor.WaitStartMs, monitor.Gold, monitor.Elixir, monitor.Dark, monitor.DamageText)}"
+                $"progress {FormatMonitorStatus(monitor.WaitMs, battleElapsedMs - monitor.WaitStartMs, monitor.Gold, monitor.Elixir, monitor.Dark, monitor.Damage)}"
             );
             monitor.LastStatusLogMs = battleElapsedMs;
         }
@@ -615,6 +610,13 @@ internal sealed partial class HomeVillageWorkflow(BattleOptionsHandler battleOpt
 
         return pollDelayMs;
     }
+
+    private static int? ReadBattlePercent(ImageFrame frame, CancellationToken cancellationToken) =>
+        Reader.ReadNumber(frame, ScreenCatalog.BattlePercent, cancellationToken)
+            is { } value
+                and <= 100
+            ? (int)value
+            : null;
 
     private static int RequestEarlyEnd(
         WorkflowContext ctx,
@@ -668,11 +670,11 @@ internal sealed partial class HomeVillageWorkflow(BattleOptionsHandler battleOpt
 
     private static (long WaitMs, string Reason) SelectMonitorWaitWindow(
         WorkflowContext ctx,
-        string damageText,
+        int? damage,
         long battleElapsedMs
     )
     {
-        if (damageText.Length > 0 && ctx.Config.StopAtkPctNoChangeEnable)
+        if (damage.HasValue && ctx.Config.StopAtkPctNoChangeEnable)
         {
             return (ctx.Config.StopAtkPctNoChangeTime * 1000L, "No damage change");
         }
@@ -699,10 +701,10 @@ internal sealed partial class HomeVillageWorkflow(BattleOptionsHandler battleOpt
     private static string FormatMonitorStatus(
         long windowMs,
         long elapsedMs,
-        (long Value, bool Valid) gold,
-        (long Value, bool Valid) elixir,
-        (long Value, bool Valid) dark,
-        string damageText
+        long? gold,
+        long? elixir,
+        long? dark,
+        int? damage
     )
     {
         var remainingMs = windowMs - elapsedMs;
@@ -714,10 +716,10 @@ internal sealed partial class HomeVillageWorkflow(BattleOptionsHandler battleOpt
             seconds == 0
                 ? "0s"
                 : $"{(seconds >= 60 ? $"{seconds / 60}m " : string.Empty)}{seconds % 60}s";
-        var goldText = gold.Valid ? gold.Value.ToString(CultureInfo.InvariantCulture) : "?";
-        var elixirText = elixir.Valid ? elixir.Value.ToString(CultureInfo.InvariantCulture) : "?";
-        var darkText = dark.Valid ? dark.Value.ToString(CultureInfo.InvariantCulture) : "?";
-        var dmg = damageText.Length == 0 ? "?" : damageText;
+        var goldText = gold?.ToString(CultureInfo.InvariantCulture) ?? "?";
+        var elixirText = elixir?.ToString(CultureInfo.InvariantCulture) ?? "?";
+        var darkText = dark?.ToString(CultureInfo.InvariantCulture) ?? "?";
+        var dmg = damage?.ToString(CultureInfo.InvariantCulture) ?? "?";
         return $"{time} | G:{goldText} E:{elixirText} DE:{darkText} | {dmg}%";
     }
 }

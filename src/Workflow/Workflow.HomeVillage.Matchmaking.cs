@@ -197,16 +197,16 @@ internal sealed partial class HomeVillageWorkflow
         }
 
         var frame = ctx.Frame;
-        var goldRead = Reader.ReadLoot(frame, ScreenCatalog.BattleGold, cancellationToken);
-        if (!goldRead.Valid)
+        var goldRead = Reader.ReadNumber(frame, ScreenCatalog.BattleGold, cancellationToken);
+        if (goldRead is not { } gold)
         {
             await RecordWaitAsync(ctx, "unreadable gold OCR", cancellationToken)
                 .ConfigureAwait(false);
             return AppConstants.DelayMs;
         }
 
-        var elixirRead = Reader.ReadLoot(frame, ScreenCatalog.BattleElixir, cancellationToken);
-        if (!elixirRead.Valid)
+        var elixirRead = Reader.ReadNumber(frame, ScreenCatalog.BattleElixir, cancellationToken);
+        if (elixirRead is not { } elixir)
         {
             await RecordWaitAsync(ctx, "unreadable elixir OCR", cancellationToken)
                 .ConfigureAwait(false);
@@ -214,11 +214,11 @@ internal sealed partial class HomeVillageWorkflow
         }
 
         var darkRead = needsDark
-            ? Reader.ReadLoot(frame, ScreenCatalog.BattleDarkElixir, cancellationToken)
-            : (Value: 0L, Valid: true);
+            ? Reader.ReadNumber(frame, ScreenCatalog.BattleDarkElixir, cancellationToken)
+            : 0L;
         if (
             needsDark
-            && !darkRead.Valid
+            && darkRead is null
             && Vision.MatchPixels(frame, ScreenCatalog.BattleHasDarkElixir)
         )
         {
@@ -228,9 +228,7 @@ internal sealed partial class HomeVillageWorkflow
         }
 
         _searchCount++;
-        var gold = goldRead.Value;
-        var elixir = elixirRead.Value;
-        var dark = darkRead.Value;
+        var dark = darkRead ?? 0L;
 
         var aimDeadBase =
             deadBaseActive

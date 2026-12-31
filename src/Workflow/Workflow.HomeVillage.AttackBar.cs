@@ -1,5 +1,6 @@
 using System.Diagnostics;
 using System.Drawing;
+using System.Globalization;
 using Anata.Catalog;
 using Anata.Core;
 
@@ -725,18 +726,21 @@ internal sealed partial class HomeVillageWorkflow
         var anchorY = anchor.Center.Y;
 
         var smallRegion = ScreenCatalog.QuantityRegion(anchorX, anchorY, small: true);
-        var smallRaw = Reader.ReadQuantity(frame, smallRegion, cancellationToken);
-        var smallQuantity = Reader.TryParseDigits(smallRaw);
-        if (smallQuantity is > 0)
+        var smallRead = Reader.ReadNumber(frame, smallRegion, cancellationToken);
+        if (smallRead is { } smallPositive and > 0 and <= int.MaxValue)
         {
-            ocrDetail = $"small='{smallRaw}'";
-            return smallQuantity;
+            ocrDetail = string.Create(CultureInfo.InvariantCulture, $"small={smallPositive}");
+            return (int)smallPositive;
         }
 
         var bigRegion = ScreenCatalog.QuantityRegion(anchorX, anchorY, small: false);
-        var bigRaw = Reader.ReadQuantity(frame, bigRegion, cancellationToken);
-        var bigQuantity = Reader.TryParseDigits(bigRaw);
-        ocrDetail = $"small='{smallRaw}',big='{bigRaw}',anchor=({anchorX},{anchorY})";
+        var bigRead = Reader.ReadNumber(frame, bigRegion, cancellationToken);
+        var smallQuantity = smallRead is { } s and <= int.MaxValue ? (int?)s : null;
+        var bigQuantity = bigRead is { } b and <= int.MaxValue ? (int?)b : null;
+        ocrDetail = string.Create(
+            CultureInfo.InvariantCulture,
+            $"small={smallQuantity?.ToString(CultureInfo.InvariantCulture) ?? "none"},big={bigQuantity?.ToString(CultureInfo.InvariantCulture) ?? "none"},anchor=({anchorX},{anchorY})"
+        );
         return bigQuantity ?? smallQuantity;
     }
 

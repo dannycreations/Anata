@@ -137,7 +137,6 @@ internal sealed class WorkflowContext(
     public bool TargetBuilderBase { get; set; } = builderBase;
     public ImageFrame Frame { get; set; } = null!;
     public bool BattleEntered { get; set; }
-    public int? LastDamage { get; set; }
     public MatchMode? MatchedBaseMode { get; set; }
     public bool SurrenderRequested { get; set; }
     public bool PendingReturnHomeConfirm { get; set; }
@@ -655,7 +654,6 @@ internal sealed class WorkflowEngine(
         }
 
         ctx.BattleEntered = false;
-        ctx.LastDamage = null;
         ctx.MatchedBaseMode = null;
         ctx.SurrenderRequested = false;
         ctx.PendingReturnHomeConfirm = false;

@@ -220,6 +220,7 @@ public sealed class WorkflowTests
             Elixir: 1_700_920,
             DarkElixir: 12_194,
             Stars: 1,
+            Damage: 60,
             BonusPercent: 94,
             BonusGold: 282_000,
             BonusElixir: 282_000,
@@ -227,7 +228,6 @@ public sealed class WorkflowTests
         );
 
         context.MatchedBaseMode = MatchMode.DeadBase;
-        context.LastDamage = 55;
         context.RecordAttack(report);
 
         Assert.Equal(MatchMode.DeadBase, receivedMode);
@@ -235,7 +235,6 @@ public sealed class WorkflowTests
 
         harness.Engine.ResetAllForRestart(context);
         Assert.Null(context.MatchedBaseMode);
-        Assert.Null(context.LastDamage);
     }
 
     [Fact]

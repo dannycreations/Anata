@@ -1,3 +1,4 @@
+using System.Globalization;
 using Anata.Catalog;
 using Anata.Core;
 
@@ -236,19 +237,24 @@ internal sealed partial class BuilderBaseWorkflow
         static bool MatchesColor(int r, int g, int b, (int Rgb, int Tolerance) color) =>
             Vision.ColorMatches(r, g, b, color.Rgb, color.Tolerance);
 
+        static int ToQty(long? value) =>
+            value is { } parsed and > 0 and <= int.MaxValue ? (int)parsed : 0;
+
+        static string FormatRead(long? value) =>
+            value?.ToString(CultureInfo.InvariantCulture) ?? "none";
+
         bool MatchesBanner((int Rgb, int Tolerance) color) => MatchesColor(red, green, blue, color);
 
         if (isRemainingPass)
         {
             if (MatchesBanner(ScreenCatalog.BBBannerRemainingGreyColor))
             {
-                var (greyQty, greyRaw) = ReadQuantityAtBanner(
+                var greyRead = Reader.ReadNumber(
                     frame,
-                    bannerX,
-                    ScreenCatalog.BBTroopBannerY,
+                    ScreenCatalog.BBQuantityRegion(bannerX, ScreenCatalog.BBTroopBannerY),
                     cancellationToken
                 );
-                return (greyQty, "RemainingGrey", greyRaw);
+                return (ToQty(greyRead), "RemainingGrey", FormatRead(greyRead));
             }
 
             if (
@@ -304,52 +310,41 @@ internal sealed partial class BuilderBaseWorkflow
 
         if (MatchesBanner(blueBanner))
         {
-            var (quantity, rawText) = ReadQuantityAtBanner(
+            var primaryRead = Reader.ReadNumber(
                 frame,
-                bannerX,
-                ScreenCatalog.BBTroopBannerY,
+                ScreenCatalog.BBQuantityRegion(bannerX, ScreenCatalog.BBTroopBannerY),
                 cancellationToken
             );
+            var quantity = ToQty(primaryRead);
 
             if (quantity <= 0)
             {
                 var fallbackY =
                     ScreenCatalog.BBTroopBannerY + ScreenCatalog.BBQuantityFallbackOffsetY;
-                var (fallbackQty, fallbackRaw) = ReadQuantityAtBanner(
+                var fallbackRead = Reader.ReadNumber(
                     frame,
-                    bannerX,
-                    fallbackY,
+                    ScreenCatalog.BBQuantityRegion(bannerX, fallbackY),
                     cancellationToken
                 );
+                var fallbackQty = ToQty(fallbackRead);
                 if (fallbackQty > 0)
                 {
                     ctx.Logger.Debug(
-                        $"troop={troopKey} fallbackBannerY={fallbackY} qty={fallbackQty} primaryOcr='{rawText}' fallbackOcr='{fallbackRaw}'"
+                        $"troop={troopKey} fallbackBannerY={fallbackY} qty={fallbackQty} primaryOcr={FormatRead(primaryRead)} fallbackOcr={FormatRead(fallbackRead)}"
                     );
-                    return (fallbackQty, "BlueFallback", fallbackRaw);
+                    return (fallbackQty, "BlueFallback", FormatRead(fallbackRead));
                 }
 
-                return (0, "Blue", $"primary='{rawText}',fallback='{fallbackRaw}'");
+                return (
+                    0,
+                    "Blue",
+                    $"primary={FormatRead(primaryRead)},fallback={FormatRead(fallbackRead)}"
+                );
             }
 
-            return (quantity, "Blue", rawText);
+            return (quantity, "Blue", FormatRead(primaryRead));
         }
 
         return (0, "None", string.Empty);
-    }
-
-    private static (int Quantity, string RawText) ReadQuantityAtBanner(
-        ImageFrame frame,
-        int bannerX,
-        int bannerY,
-        CancellationToken cancellationToken
-    )
-    {
-        var rawText = Reader.ReadQuantity(
-            frame,
-            ScreenCatalog.BBQuantityRegion(bannerX, bannerY),
-            cancellationToken
-        );
-        return (Reader.ParseQuantity(rawText), rawText);
     }
 }

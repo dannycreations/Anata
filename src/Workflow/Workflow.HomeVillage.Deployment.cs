@@ -1,5 +1,6 @@
 using System.Diagnostics;
 using System.Drawing;
+using System.Globalization;
 using Anata.Catalog;
 using Anata.Core;
 using Anata.Csv;
@@ -116,7 +117,7 @@ internal sealed partial class HomeVillageWorkflow
         public bool NeedsFramePolling { get; } = needsFramePolling;
         public Stopwatch Timer { get; } = Stopwatch.StartNew();
         public long PausedBaselineMs { get; } = pausedBaselineMs;
-        public int CachedDamage { get; set; }
+        public int? CachedDamage { get; set; }
         public long LastExpensiveCheckMs { get; set; } = -AppConstants.Delay3Ms;
     }
 
@@ -486,16 +487,6 @@ internal sealed partial class HomeVillageWorkflow
             return 0;
         }
 
-        var rawDamageText = expensiveDue
-            ? Reader.ReadDamageText(waitFrame, cancellationToken)
-            : null;
-        if (!string.IsNullOrEmpty(rawDamageText))
-        {
-            wait.CachedDamage = Reader.ParseDamage(rawDamageText);
-            ctx.LastDamage = wait.CachedDamage;
-        }
-        var damage = wait.CachedDamage;
-
         bool? battleStar1Cache = null;
         bool? battleStar2Cache = null;
         bool HasOneStar() =>
@@ -512,7 +503,30 @@ internal sealed partial class HomeVillageWorkflow
             return RequestEarlyEnd(ctx, battle, $"Stopping deployment ({starStopReason})");
         }
 
-        if (ctx.Config.StopAtkPctHigherEnable && damage > ctx.Config.StopAtkPctHigherAmt)
+        var checkTownHall =
+            wait.Conditions.BreakOnTownHall || wait.Conditions.BreakOnTownHallAndSiege;
+        var needsTownHallDamage = checkTownHall && HasOneStar() && !HasTwoStars();
+        var needsDamage =
+            ctx.Config.StopAtkPctHigherEnable
+            || wait.Conditions.BreakOnFiftyPercent
+            || needsTownHallDamage;
+
+        int? damageRead = null;
+        if (needsDamage && expensiveDue)
+        {
+            damageRead = ReadBattlePercent(waitFrame, cancellationToken);
+            if (damageRead is { } parsedDamage)
+            {
+                wait.CachedDamage = parsedDamage;
+            }
+        }
+        var damage = wait.CachedDamage;
+
+        if (
+            ctx.Config.StopAtkPctHigherEnable
+            && damage is { } pctDamage
+            && pctDamage > ctx.Config.StopAtkPctHigherAmt
+        )
         {
             return RequestEarlyEnd(
                 ctx,
@@ -522,12 +536,12 @@ internal sealed partial class HomeVillageWorkflow
         }
 
         var townHallDestroyed = false;
-        if (wait.Conditions.BreakOnTownHall || wait.Conditions.BreakOnTownHallAndSiege)
+        if (checkTownHall)
         {
             var battleStar1 = HasOneStar();
             var battleStar2 = HasTwoStars();
 
-            if ((battleStar1 && damage < 50) || battleStar2)
+            if ((battleStar1 && damage is < 50) || battleStar2)
             {
                 townHallDestroyed = true;
             }
@@ -535,7 +549,7 @@ internal sealed partial class HomeVillageWorkflow
             if (townHallDestroyed)
             {
                 ctx.Logger.Debug(
-                    $"townHallDestroyed=true elapsedMs={elapsedMs} damage={damage}% damageOcr='{rawDamageText}' won1={battleStar1} won2={battleStar2}"
+                    $"townHallDestroyed=true elapsedMs={elapsedMs} damage={damage?.ToString(CultureInfo.InvariantCulture) ?? "?"}% damageRead={damageRead?.ToString(CultureInfo.InvariantCulture) ?? "none"} won1={battleStar1} won2={battleStar2}"
                 );
                 if (wait.Conditions.BreakOnTownHall)
                 {
@@ -546,9 +560,11 @@ internal sealed partial class HomeVillageWorkflow
             }
         }
 
-        if (wait.Conditions.BreakOnFiftyPercent && damage > 49)
+        if (wait.Conditions.BreakOnFiftyPercent && damage is > 49)
         {
-            ctx.Logger.Debug($"Breaking WAIT: damage={damage}% damageOcr='{rawDamageText}' (>49%)");
+            ctx.Logger.Debug(
+                $"Breaking WAIT: damage={damage}% damageRead={damageRead?.ToString(CultureInfo.InvariantCulture) ?? "none"} (>49%)"
+            );
             battle.ActiveWait = null;
             battle.StepIndex++;
             return 0;
@@ -603,39 +619,28 @@ internal sealed partial class HomeVillageWorkflow
             }
         }
 
-        if (ctx.Config.StopAtkNoResources && expensiveDue)
+        if (
+            ctx.Config.StopAtkNoResources
+            && expensiveDue
+            && Reader.ReadNumber(waitFrame, ScreenCatalog.BattleGold, cancellationToken) == 0
+            && Reader.ReadNumber(waitFrame, ScreenCatalog.BattleElixir, cancellationToken) == 0
+        )
         {
-            var battleGold = Reader.ReadLoot(
+            var battleDark = Reader.ReadNumber(
                 waitFrame,
-                ScreenCatalog.BattleGold,
+                ScreenCatalog.BattleDarkElixir,
                 cancellationToken
             );
-            if (battleGold.Valid && battleGold.Value == 0)
+            var darkDepleted = battleDark.HasValue
+                ? battleDark.Value == 0
+                : !Vision.MatchPixels(waitFrame, ScreenCatalog.BattleHasDarkElixir);
+            if (darkDepleted)
             {
-                var battleElixir = Reader.ReadLoot(
-                    waitFrame,
-                    ScreenCatalog.BattleElixir,
-                    cancellationToken
+                return RequestEarlyEnd(
+                    ctx,
+                    battle,
+                    "All enemy resources depleted; stopping deployment"
                 );
-                if (battleElixir.Valid && battleElixir.Value == 0)
-                {
-                    var battleDark = Reader.ReadLoot(
-                        waitFrame,
-                        ScreenCatalog.BattleDarkElixir,
-                        cancellationToken
-                    );
-                    var darkDepleted = battleDark.Valid
-                        ? battleDark.Value == 0
-                        : !Vision.MatchPixels(waitFrame, ScreenCatalog.BattleHasDarkElixir);
-                    if (darkDepleted)
-                    {
-                        return RequestEarlyEnd(
-                            ctx,
-                            battle,
-                            "All enemy resources depleted; stopping deployment"
-                        );
-                    }
-                }
             }
         }
 
