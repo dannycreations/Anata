@@ -6,6 +6,13 @@ using Anata.Core;
 
 namespace Anata.Android;
 
+public enum AdbConnectionState
+{
+    Disconnected,
+    Offline,
+    Online,
+}
+
 internal sealed class DeviceOfflineException(string message)
     : InvalidOperationException(message) { }
 
@@ -16,8 +23,6 @@ internal sealed partial class AdbDevice : IDisposable
     private const int ScreencapHeaderBytes = 16;
 
     private const int MaxScreencapDimension = 4096;
-
-    private const long MaxScreencapFrameBytes = 64L * 1024 * 1024;
 
     private static readonly byte[] ScreencapTrigger = [10];
 
@@ -80,10 +85,13 @@ internal sealed partial class AdbDevice : IDisposable
         }
     }
 
-    public Task ConnectAsync(CancellationToken cancellationToken = default) =>
+    public Task<bool> ConnectAsync(CancellationToken cancellationToken = default) =>
         ConnectAsync(AppConstants.TimeoutMs, cancellationToken);
 
-    public async Task ConnectAsync(int timeoutMs, CancellationToken cancellationToken = default)
+    public async Task<bool> ConnectAsync(
+        int timeoutMs,
+        CancellationToken cancellationToken = default
+    )
     {
         _logger?.Debug($"Connecting adb device serial={_serial}");
         var result = await RunRawAsync(["connect", _serial], cancellationToken, timeoutMs)
@@ -95,11 +103,27 @@ internal sealed partial class AdbDevice : IDisposable
             _logger?.Warn(
                 $"adb connect failed serial={_serial} exit={result.ExitCode} output='{(stderr.Length > 0 ? stderr : stdout)}'"
             );
+            return false;
         }
-        else if (stdout.Length > 0)
+
+        if (stdout.Length > 0)
         {
             _logger?.Debug($"adb connect response serial={_serial} stdout='{stdout}'");
         }
+
+        return stdout.StartsWith("connected to", StringComparison.OrdinalIgnoreCase)
+            || stdout.StartsWith("already connected to", StringComparison.OrdinalIgnoreCase);
+    }
+
+    public async Task<AdbConnectionState> GetConnectionStateAsync(
+        int timeoutMs,
+        CancellationToken cancellationToken = default
+    )
+    {
+        var result = await RunRawAsync(DeviceArguments("get-state"), cancellationToken, timeoutMs)
+            .ConfigureAwait(false);
+
+        return ParseConnectionState(result.ExitCode, result.Stdout, result.Stderr);
     }
 
     public Task<bool> IsConnectedAsync(CancellationToken cancellationToken = default) =>
@@ -108,14 +132,9 @@ internal sealed partial class AdbDevice : IDisposable
     public async Task<bool> IsConnectedAsync(
         int timeoutMs,
         CancellationToken cancellationToken = default
-    )
-    {
-        var result = await RunRawAsync(DeviceArguments("get-state"), cancellationToken, timeoutMs)
-            .ConfigureAwait(false);
-
-        return result.ExitCode == 0
-            && result.Stdout.Trim().Equals("device", StringComparison.OrdinalIgnoreCase);
-    }
+    ) =>
+        await GetConnectionStateAsync(timeoutMs, cancellationToken).ConfigureAwait(false)
+        == AdbConnectionState.Online;
 
     public Task<string> ShellAsync(string command, CancellationToken cancellationToken = default) =>
         ShellAsync(command, AppConstants.TimeoutMs, cancellationToken);
@@ -376,13 +395,11 @@ internal sealed partial class AdbDevice : IDisposable
         await ReadFrameBytesAsync(header, cancellationToken).ConfigureAwait(false);
         var width = BinaryPrimitives.ReadInt32LittleEndian(header.AsSpan(0, 4));
         var height = BinaryPrimitives.ReadInt32LittleEndian(header.AsSpan(4, 4));
-        var frameBytes = (long)width * height * 4;
         if (
             width <= 0
             || height <= 0
             || width > MaxScreencapDimension
             || height > MaxScreencapDimension
-            || frameBytes > MaxScreencapFrameBytes
         )
         {
             var format = BinaryPrimitives.ReadInt32LittleEndian(header.AsSpan(8, 4));
@@ -392,7 +409,7 @@ internal sealed partial class AdbDevice : IDisposable
             );
         }
 
-        var pixels = new byte[frameBytes];
+        var pixels = new byte[width * height * 4];
         await ReadFrameBytesAsync(pixels, cancellationToken).ConfigureAwait(false);
         return new ImageFrame(pixels, width, height);
     }
@@ -671,6 +688,31 @@ internal sealed partial class AdbDevice : IDisposable
     private static bool HasLaunchError(string output) =>
         output.Contains("Error:", StringComparison.OrdinalIgnoreCase)
         && output.Contains(AppConstants.GamePackage, StringComparison.OrdinalIgnoreCase);
+
+    internal static AdbConnectionState ParseConnectionState(
+        int exitCode,
+        string stdout,
+        string stderr
+    )
+    {
+        var trimmedStdout = stdout.Trim();
+        if (exitCode == 0 && trimmedStdout.Equals("device", StringComparison.OrdinalIgnoreCase))
+        {
+            return AdbConnectionState.Online;
+        }
+
+        if (
+            trimmedStdout.Equals("offline", StringComparison.OrdinalIgnoreCase)
+            || stderr.Contains("offline", StringComparison.OrdinalIgnoreCase)
+            || stderr.Contains("still connecting", StringComparison.OrdinalIgnoreCase)
+            || stderr.Contains("still authorizing", StringComparison.OrdinalIgnoreCase)
+        )
+        {
+            return AdbConnectionState.Offline;
+        }
+
+        return AdbConnectionState.Disconnected;
+    }
 
     internal static bool IsOfflineError(string error, string serial) =>
         error.Contains("device offline", StringComparison.OrdinalIgnoreCase)

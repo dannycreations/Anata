@@ -8,10 +8,20 @@ internal sealed record ProfileRow(string Name, string Instance, ProfileStatus St
     public static ProfileRow Create(string name, string configuredInstance, ProfileSession? session)
     {
         var status = session?.Status ?? ProfileStatus.Stopped;
-        var instance =
-            session is { IsRunning: true, EmulatorInstance.Length: > 0 } ? session.EmulatorInstance
-            : configuredInstance.Length > 0 ? configuredInstance
-            : session?.EmulatorInstance ?? "";
+        string instance;
+        if (ProfileSession.IsRunningStatus(status))
+        {
+            var runningInstance = session!.EmulatorInstance;
+            instance = runningInstance.Length > 0 ? runningInstance : configuredInstance;
+        }
+        else
+        {
+            instance =
+                configuredInstance.Length > 0
+                    ? configuredInstance
+                    : session?.EmulatorInstance ?? "";
+        }
+
         return new ProfileRow(name, instance, status);
     }
 

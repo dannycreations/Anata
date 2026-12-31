@@ -6,6 +6,35 @@ namespace Anata.Tests;
 public sealed class AdbDeviceTests
 {
     [Theory]
+    [InlineData(0, "device\r\n", "", AdbConnectionState.Online)]
+    [InlineData(0, "device", "", AdbConnectionState.Online)]
+    [InlineData(0, "offline\n", "", AdbConnectionState.Offline)]
+    [InlineData(1, "", "error: device offline\n", AdbConnectionState.Offline)]
+    [InlineData(1, "", "adb.exe: device offline", AdbConnectionState.Offline)]
+    [InlineData(1, "", "error: device '127.0.0.1:5565' offline", AdbConnectionState.Offline)]
+    [InlineData(1, "", "error: device still connecting\n", AdbConnectionState.Offline)]
+    [InlineData(1, "", "error: device still authorizing\n", AdbConnectionState.Offline)]
+    [InlineData(
+        1,
+        "",
+        "error: device '127.0.0.1:5565' not found\n",
+        AdbConnectionState.Disconnected
+    )]
+    [InlineData(1, "", "adb.exe: no devices/emulators found", AdbConnectionState.Disconnected)]
+    [InlineData(1, "", "error: closed", AdbConnectionState.Disconnected)]
+    [InlineData(1, "", "", AdbConnectionState.Disconnected)]
+    [InlineData(1, "device", "", AdbConnectionState.Disconnected)]
+    public void ParseConnectionState_ClassifiesAdbGetStateOutput(
+        int exitCode,
+        string stdout,
+        string stderr,
+        AdbConnectionState expected
+    )
+    {
+        Assert.Equal(expected, AdbDevice.ParseConnectionState(exitCode, stdout, stderr));
+    }
+
+    [Theory]
     [InlineData("adb.exe: device '127.0.0.1:5575' not found", "127.0.0.1:5575", true)]
     [InlineData("error: device '127.0.0.1:5575' not found", "127.0.0.1:5575", true)]
     [InlineData("error: device offline", "127.0.0.1:5575", true)]

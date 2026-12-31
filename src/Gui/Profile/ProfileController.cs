@@ -331,8 +331,10 @@ internal sealed class ProfileSession(string name, string directory) : IDisposabl
 
     public ProfileStatus Status => (ProfileStatus)Volatile.Read(ref _status);
 
-    public bool IsRunning =>
-        Status is ProfileStatus.Running or ProfileStatus.Paused or ProfileStatus.Stopping;
+    internal static bool IsRunningStatus(ProfileStatus status) =>
+        status is ProfileStatus.Running or ProfileStatus.Paused or ProfileStatus.Stopping;
+
+    public bool IsRunning => IsRunningStatus(Status);
 
     public event Action<ProfileSession, string>? LineReceived;
 
@@ -437,7 +439,7 @@ internal sealed class ProfileSession(string name, string directory) : IDisposabl
         CancellationTokenSource? cts;
         lock (_gate)
         {
-            if (!IsRunning || Status == ProfileStatus.Stopping)
+            if (Status is not (ProfileStatus.Running or ProfileStatus.Paused))
             {
                 return;
             }

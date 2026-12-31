@@ -299,8 +299,8 @@ internal sealed class MainController : IDisposable
             _profiles.TryGetSession(selectedName, out session);
         }
 
-        var running = session?.IsRunning == true;
         var status = session?.Status;
+        var running = status is { } currentStatus && ProfileSession.IsRunningStatus(currentStatus);
         var state = _profiles.GetActionState(profileNames);
         var configReadOnly = _closeRequested || !hasSelection || running;
         var isDirty = _config.IsDirty;

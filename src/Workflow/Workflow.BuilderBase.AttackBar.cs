@@ -179,9 +179,10 @@ internal sealed partial class BuilderBaseWorkflow
                 continue;
             }
 
-            var (quantity, bannerKind, ocrDetail) = ResolveSlotQuantity(
+            var quantity = ResolveSlotQuantity(
                 ctx,
                 frame,
+                slotIndex,
                 bannerX,
                 troopKey,
                 isSecondStage,
@@ -194,12 +195,6 @@ internal sealed partial class BuilderBaseWorkflow
 
             if (quantity <= 0)
             {
-                if (!isRemainingPass)
-                {
-                    ctx.Logger.Debug(
-                        $"slot={slotIndex} troop={troopKey} bannerKind={bannerKind} rgb=({red},{green},{blue}) at=({bannerX},{ScreenCatalog.BBTroopBannerY}) ocr='{ocrDetail}' qty=0"
-                    );
-                }
                 continue;
             }
 
@@ -221,9 +216,10 @@ internal sealed partial class BuilderBaseWorkflow
         return (attackBar, false);
     }
 
-    private static (int Quantity, string BannerKind, string OcrDetail) ResolveSlotQuantity(
+    private static int ResolveSlotQuantity(
         WorkflowContext ctx,
         ImageFrame frame,
+        int slotIndex,
         int bannerX,
         string troopKey,
         bool isSecondStage,
@@ -254,7 +250,7 @@ internal sealed partial class BuilderBaseWorkflow
                     ScreenCatalog.BBQuantityRegion(bannerX, ScreenCatalog.BBTroopBannerY),
                     cancellationToken
                 );
-                return (ToQty(greyRead), "RemainingGrey", FormatRead(greyRead));
+                return ToQty(greyRead);
             }
 
             if (
@@ -282,7 +278,7 @@ internal sealed partial class BuilderBaseWorkflow
                 )
             )
             {
-                return (0, "Deployed", string.Empty);
+                return 0;
             }
         }
 
@@ -305,7 +301,7 @@ internal sealed partial class BuilderBaseWorkflow
             )
         )
         {
-            return (1, "Violet", string.Empty);
+            return 1;
         }
 
         if (MatchesBanner(blueBanner))
@@ -316,35 +312,41 @@ internal sealed partial class BuilderBaseWorkflow
                 cancellationToken
             );
             var quantity = ToQty(primaryRead);
-
-            if (quantity <= 0)
+            if (quantity > 0)
             {
-                var fallbackY =
-                    ScreenCatalog.BBTroopBannerY + ScreenCatalog.BBQuantityFallbackOffsetY;
-                var fallbackRead = Reader.ReadNumber(
-                    frame,
-                    ScreenCatalog.BBQuantityRegion(bannerX, fallbackY),
-                    cancellationToken
-                );
-                var fallbackQty = ToQty(fallbackRead);
-                if (fallbackQty > 0)
-                {
-                    ctx.Logger.Debug(
-                        $"troop={troopKey} fallbackBannerY={fallbackY} qty={fallbackQty} primaryOcr={FormatRead(primaryRead)} fallbackOcr={FormatRead(fallbackRead)}"
-                    );
-                    return (fallbackQty, "BlueFallback", FormatRead(fallbackRead));
-                }
-
-                return (
-                    0,
-                    "Blue",
-                    $"primary={FormatRead(primaryRead)},fallback={FormatRead(fallbackRead)}"
-                );
+                return quantity;
             }
 
-            return (quantity, "Blue", FormatRead(primaryRead));
+            var fallbackY = ScreenCatalog.BBTroopBannerY + ScreenCatalog.BBQuantityFallbackOffsetY;
+            var fallbackRead = Reader.ReadNumber(
+                frame,
+                ScreenCatalog.BBQuantityRegion(bannerX, fallbackY),
+                cancellationToken
+            );
+            var fallbackQty = ToQty(fallbackRead);
+            if (fallbackQty > 0)
+            {
+                ctx.Logger.Debug(
+                    $"troop={troopKey} fallbackBannerY={fallbackY} qty={fallbackQty} primaryOcr={FormatRead(primaryRead)} fallbackOcr={FormatRead(fallbackRead)}"
+                );
+                return fallbackQty;
+            }
+
+            if (!isRemainingPass)
+            {
+                ctx.Logger.Debug(
+                    $"slot={slotIndex} troop={troopKey} bannerKind=Blue rgb=({red},{green},{blue}) at=({bannerX},{ScreenCatalog.BBTroopBannerY}) ocr='primary={FormatRead(primaryRead)},fallback={FormatRead(fallbackRead)}' qty=0"
+                );
+            }
+            return 0;
         }
 
-        return (0, "None", string.Empty);
+        if (!isRemainingPass)
+        {
+            ctx.Logger.Debug(
+                $"slot={slotIndex} troop={troopKey} bannerKind=None rgb=({red},{green},{blue}) at=({bannerX},{ScreenCatalog.BBTroopBannerY}) ocr='' qty=0"
+            );
+        }
+        return 0;
     }
 }

@@ -319,11 +319,43 @@ internal sealed class BlueStacksLauncher(
                                 config.EmulatorInstance,
                                 launchedProcess.ProcessId
                             );
+
+                            var connectionState = AdbConnectionState.Disconnected;
                             if (
                                 !await TryProbeAsync(
                                         async attemptTimeoutMs =>
                                         {
-                                            await device
+                                            connectionState = await device
+                                                .GetConnectionStateAsync(
+                                                    attemptTimeoutMs,
+                                                    cancellationToken
+                                                )
+                                                .ConfigureAwait(false);
+                                            return true;
+                                        },
+                                        timer,
+                                        AppConstants.Timeout5Ms,
+                                        AppConstants.TimeoutMs,
+                                        "ADB connection check",
+                                        cancellationToken
+                                    )
+                                    .ConfigureAwait(false)
+                            )
+                            {
+                                return false;
+                            }
+
+                            if (connectionState != AdbConnectionState.Disconnected)
+                            {
+                                return connectionState == AdbConnectionState.Online;
+                            }
+
+                            var connectSucceeded = false;
+                            if (
+                                !await TryProbeAsync(
+                                        async attemptTimeoutMs =>
+                                        {
+                                            connectSucceeded = await device
                                                 .ConnectAsync(attemptTimeoutMs, cancellationToken)
                                                 .ConfigureAwait(false);
                                             return true;
@@ -334,7 +366,7 @@ internal sealed class BlueStacksLauncher(
                                         "ADB connect",
                                         cancellationToken
                                     )
-                                    .ConfigureAwait(false)
+                                    .ConfigureAwait(false) || !connectSucceeded
                             )
                             {
                                 return false;
