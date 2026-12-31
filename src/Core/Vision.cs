@@ -1,7 +1,9 @@
 using System.Diagnostics;
 using System.Drawing;
+using System.Drawing.Imaging;
 using System.Globalization;
 using System.Runtime;
+using System.Runtime.InteropServices;
 using Anata.Android;
 using Anata.Config;
 
@@ -29,6 +31,91 @@ internal sealed record ImageFrame
         Rgba = rgba;
         Width = width;
         Height = height;
+    }
+
+    public static ImageFrame FromBitmap(Bitmap bitmap)
+    {
+        ArgumentNullException.ThrowIfNull(bitmap);
+        var width = bitmap.Width;
+        var height = bitmap.Height;
+        var rgba = new byte[checked(width * height * 4)];
+        CopyBitmapRows(bitmap, rgba, ImageLockMode.ReadOnly);
+        SwapRedBlue(rgba);
+        return new ImageFrame(rgba, width, height);
+    }
+
+    internal static void CopyBitmapRows(Bitmap bitmap, byte[] buffer, ImageLockMode mode)
+    {
+        ArgumentNullException.ThrowIfNull(bitmap);
+        ArgumentNullException.ThrowIfNull(buffer);
+        if (mode is not (ImageLockMode.ReadOnly or ImageLockMode.WriteOnly))
+        {
+            throw new ArgumentOutOfRangeException(
+                nameof(mode),
+                mode,
+                "Expected ReadOnly or WriteOnly."
+            );
+        }
+
+        var width = bitmap.Width;
+        var height = bitmap.Height;
+        var rowBytes = checked(width * 4);
+        var totalBytes = checked(rowBytes * height);
+        if (buffer.Length < totalBytes)
+        {
+            throw new ArgumentException(
+                "Buffer is shorter than width * height * 4 bytes.",
+                nameof(buffer)
+            );
+        }
+
+        var data = bitmap.LockBits(
+            new Rectangle(0, 0, width, height),
+            mode,
+            PixelFormat.Format32bppArgb
+        );
+        try
+        {
+            if (data.Stride == rowBytes)
+            {
+                if (mode == ImageLockMode.ReadOnly)
+                {
+                    Marshal.Copy(data.Scan0, buffer, 0, totalBytes);
+                }
+                else
+                {
+                    Marshal.Copy(buffer, 0, data.Scan0, totalBytes);
+                }
+            }
+            else
+            {
+                for (var y = 0; y < height; y++)
+                {
+                    var rowPtr = IntPtr.Add(data.Scan0, y * data.Stride);
+                    if (mode == ImageLockMode.ReadOnly)
+                    {
+                        Marshal.Copy(rowPtr, buffer, y * rowBytes, rowBytes);
+                    }
+                    else
+                    {
+                        Marshal.Copy(buffer, y * rowBytes, rowPtr, rowBytes);
+                    }
+                }
+            }
+        }
+        finally
+        {
+            bitmap.UnlockBits(data);
+        }
+    }
+
+    internal static void SwapRedBlue(byte[] buffer)
+    {
+        ArgumentNullException.ThrowIfNull(buffer);
+        for (var i = 0; i < buffer.Length; i += 4)
+        {
+            (buffer[i], buffer[i + 2]) = (buffer[i + 2], buffer[i]);
+        }
     }
 }
 
