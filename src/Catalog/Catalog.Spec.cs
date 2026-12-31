@@ -575,10 +575,6 @@ internal static partial class ScreenCatalog
         Templates: [new("BoatBB", new(480, 40, 230, 210))]
     );
 
-    public static readonly VisionSpec TunnelOO = new(Templates: [new("TunnelOO")]);
-
-    public static readonly VisionSpec TunnelBB = new(Templates: [new("TunnelBB")]);
-
     public static readonly VisionSpec ErrorDialog = new(
         Pixels:
         [

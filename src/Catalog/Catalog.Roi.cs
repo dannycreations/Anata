@@ -111,8 +111,4 @@ internal static partial class ScreenCatalog
 
     public static Rectangle BBBomberAbilityRoi(int slotX) =>
         new(slotX, BBTroopSelectY - 30, 70, 60);
-
-    public static Rectangle BBTunnelOOTapOffset => new(-70, 0, 46, 31);
-
-    public static Rectangle BBTunnelBBTapOffset => new(-50, 10, 21, 31);
 }

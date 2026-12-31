@@ -320,14 +320,6 @@ internal sealed class VillageHandler(ElixirCartHandler elixirCart)
             );
         }
 
-        if (
-            isBuilderBaseScreen
-            && await TryExitCavernAsync(ctx, cancellationToken).ConfigureAwait(false)
-        )
-        {
-            return 0;
-        }
-
         ctx.Logger.Info($"Switching from {source} to {destination}");
         var frame = await ctx.ZoomOutAsync(cancellationToken).ConfigureAwait(false);
         if (ctx.State.ShouldStop(cancellationToken))
@@ -365,57 +357,5 @@ internal sealed class VillageHandler(ElixirCartHandler elixirCart)
         ctx.Logger.Warn($"Boat not found in {source}; retrying");
         ctx.Logger.Debug($"elapsed={missingElapsedSeconds:0.0}s/{AppConstants.Timeout2Ms / 1000}s");
         return AppConstants.DelayMs;
-    }
-
-    private static async Task<bool> TryExitCavernAsync(
-        WorkflowContext ctx,
-        CancellationToken cancellationToken
-    )
-    {
-        string tunnelKind;
-        Point tunnel;
-        Rectangle offset;
-        if (
-            ctx.Vision.TryMatch(
-                ScreenCatalog.TunnelOO,
-                ctx.Frame,
-                cancellationToken,
-                out var ooCenter
-            ) && ooCenter is { } oo
-        )
-        {
-            tunnelKind = "TunnelOO";
-            tunnel = oo;
-            offset = ScreenCatalog.BBTunnelOOTapOffset;
-        }
-        else if (
-            ctx.Vision.TryMatch(
-                ScreenCatalog.TunnelBB,
-                ctx.Frame,
-                cancellationToken,
-                out var bbCenter
-            ) && bbCenter is { } bb
-        )
-        {
-            tunnelKind = "TunnelBB";
-            tunnel = bb;
-            offset = ScreenCatalog.BBTunnelBBTapOffset;
-        }
-        else
-        {
-            return false;
-        }
-
-        var targetX = tunnel.X + Random.Shared.Next(offset.X, offset.Right);
-        var targetY = tunnel.Y + Random.Shared.Next(offset.Y, offset.Bottom);
-        ctx.Logger.Info("Exiting Builder Base cavern");
-        ctx.Logger.Debug(
-            $"tunnel={tunnelKind} match=({tunnel.X},{tunnel.Y}) tap=({targetX},{targetY}) offset=({offset.X},{offset.Y},{offset.Width}x{offset.Height}) settleMs={AppConstants.Delay4Ms}"
-        );
-        await ctx
-            .Device.TapAsync(targetX, targetY, AppConstants.DelayMs, cancellationToken)
-            .ConfigureAwait(false);
-        await Vision.DelayAsync(AppConstants.Delay4Ms, cancellationToken).ConfigureAwait(false);
-        return true;
     }
 }
