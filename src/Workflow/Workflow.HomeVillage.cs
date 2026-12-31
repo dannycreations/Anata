@@ -47,7 +47,7 @@ internal sealed partial class HomeVillageWorkflow(BattleOptionsHandler battleOpt
         public AttackPhase Phase { get; } = phase;
         public MonitorState Monitor { get; } = new();
         public WaitStepState? ActiveWait { get; set; }
-        public ImageFrame? EndBattleFrame { get; set; }
+        public bool EndBattleSeen { get; set; }
         public bool EarlyEndRequested { get; set; }
         public int RemainHandledCount { get; set; }
         public int StepIndex { get; set; }
@@ -158,7 +158,7 @@ internal sealed partial class HomeVillageWorkflow(BattleOptionsHandler battleOpt
                 .ConfigureAwait(false);
         }
 
-        if (battle.BattleOptions.FinalOptionsHandled || battle.EndBattleFrame is not null)
+        if (battle.BattleOptions.FinalOptionsHandled || battle.EndBattleSeen)
         {
             if (battle.ReturnHomeTimer is null)
             {
@@ -691,7 +691,7 @@ internal sealed partial class HomeVillageWorkflow(BattleOptionsHandler battleOpt
         CancellationToken cancellationToken
     ) =>
         battle.BattleOptions.FinalOptionsHandled
-        || battle.EndBattleFrame is not null
+        || battle.EndBattleSeen
         || battle.EarlyEndRequested
         || ctx.SurrenderRequested
         || ctx.IsAborted(battle.Phase, cancellationToken, battle.BattleOptions.PausedMs);

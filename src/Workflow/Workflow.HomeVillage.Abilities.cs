@@ -174,7 +174,7 @@ internal sealed partial class HomeVillageWorkflow
             heroFrame = postFrame!;
             if (Vision.MatchPixels(heroFrame, ScreenCatalog.EndBattlePopup))
             {
-                battle.EndBattleFrame = heroFrame;
+                battle.EndBattleSeen = true;
                 return true;
             }
         }
@@ -459,7 +459,7 @@ internal sealed partial class HomeVillageWorkflow
             {
                 if (Vision.MatchPixels(captured, ScreenCatalog.EndBattlePopup))
                 {
-                    battle.EndBattleFrame = captured;
+                    battle.EndBattleSeen = true;
                     return (null, true, popupStartedAt);
                 }
 

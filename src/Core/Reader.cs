@@ -12,13 +12,7 @@ internal sealed class Reader
 
     private readonly Decoder decoder;
 
-    public Reader(Stream stream)
-        : this(new Decoder(stream)) { }
-
-    public Reader(Decoder decoder)
-    {
-        this.decoder = decoder ?? throw new ArgumentNullException(nameof(decoder));
-    }
+    private Reader(Stream stream) => decoder = new Decoder(stream);
 
     private static Reader LoadDefault()
     {
@@ -46,23 +40,14 @@ internal sealed class Reader
         if (clip.IsEmpty)
             return string.Empty;
 
-        cancellationToken.ThrowIfCancellationRequested();
-
-        var rgb = new byte[checked(clip.Width * clip.Height * 3)];
-        int dst = 0;
-        for (int y = 0; y < clip.Height; y++)
-        {
-            int srcRow = (clip.Y + y) * frame.Width + clip.X;
-            for (int x = 0; x < clip.Width; x++)
-            {
-                int p = (srcRow + x) * 4;
-                rgb[dst++] = frame.Rgba[p];
-                rgb[dst++] = frame.Rgba[p + 1];
-                rgb[dst++] = frame.Rgba[p + 2];
-            }
-        }
-
-        return decoder.Read(rgb, clip.Width, clip.Height, allow, cancellationToken);
+        return decoder.Read(
+            frame.Rgba.AsSpan((clip.Y * frame.Width + clip.X) * 4),
+            clip.Width,
+            clip.Height,
+            frame.Width * 4,
+            allow,
+            cancellationToken
+        );
     }
 
     public static (long Value, bool Valid) ReadLoot(

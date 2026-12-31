@@ -327,7 +327,7 @@ internal sealed partial class HomeVillageWorkflow
             {
                 if (Vision.MatchPixels(capturedFrame, ScreenCatalog.EndBattlePopup))
                 {
-                    battle.EndBattleFrame = capturedFrame;
+                    battle.EndBattleSeen = true;
                     return true;
                 }
             }
@@ -1130,7 +1130,6 @@ internal sealed partial class HomeVillageWorkflow
         CancellationToken cancellationToken
     )
     {
-        var attackBar = battle.AttackBar;
         var settleMs = heroIndex >= 0 ? AppConstants.Delay2Ms : AppConstants.DelayMs;
         long? popupStartedAt = null;
         while (true)
@@ -1227,36 +1226,22 @@ internal sealed partial class HomeVillageWorkflow
                 }
             }
 
-            if (
-                await CheckDueHeroesAsync(
+            PreTapOutcome retryOutcome;
+            (retryOutcome, preferredSlotCenter, popupStartedAt) =
+                await HandleDropMidBattleRetryAsync(
                         ctx,
                         battle,
-                        suppressWarden: false,
-                        minIntervalMs: 0,
-                        providedFrame: null,
+                        troopKey,
+                        preferredSlotCenter,
+                        checkHeroesOnPopup: true,
+                        "drop tap blocked by Battle Options popup",
+                        popupStartedAt,
                         cancellationToken
                     )
-                    .ConfigureAwait(false)
-            )
+                    .ConfigureAwait(false);
+            if (retryOutcome != PreTapOutcome.Retry)
             {
-                return (PreTapOutcome.Abort, preferredSlotCenter, 0);
-            }
-
-            preferredSlotCenter = RefreshPreferredSlotCenter(
-                attackBar.Slots,
-                troopKey,
-                preferredSlotCenter
-            );
-            bool canRetry;
-            (canRetry, popupStartedAt) = TryLogDropPopupRetry(
-                ctx.Logger,
-                troopKey,
-                "drop tap blocked by Battle Options popup",
-                popupStartedAt
-            );
-            if (!canRetry)
-            {
-                return (PreTapOutcome.Stop, preferredSlotCenter, 0);
+                return (retryOutcome, preferredSlotCenter, 0);
             }
         }
     }
@@ -1706,50 +1691,6 @@ internal sealed partial class HomeVillageWorkflow
         var selectedSlot = attackBar.Slots[slotIndex];
         preferredSlotCenter = selectedSlot.Center;
 
-        async Task<(
-            PreTapOutcome Outcome,
-            Point PreferredSlotCenter,
-            long? PopupStartedAt
-        )> HandleMidBattleRetryAsync(
-            Point currentCenter,
-            string detail,
-            long? currentPopupStartedAt
-        )
-        {
-            if (
-                checkHeroesOnPopup
-                && await CheckDueHeroesAsync(
-                        ctx,
-                        battle,
-                        suppressWarden: false,
-                        minIntervalMs: 0,
-                        providedFrame: null,
-                        cancellationToken
-                    )
-                    .ConfigureAwait(false)
-            )
-            {
-                return (PreTapOutcome.Abort, currentCenter, currentPopupStartedAt);
-            }
-
-            var refreshedCenter = RefreshPreferredSlotCenter(
-                attackBar.Slots,
-                troopKey,
-                currentCenter
-            );
-            var (canRetry, updatedPopupStartedAt) = TryLogDropPopupRetry(
-                ctx.Logger,
-                troopKey,
-                detail,
-                currentPopupStartedAt
-            );
-            return (
-                canRetry ? PreTapOutcome.Retry : PreTapOutcome.Stop,
-                refreshedCenter,
-                updatedPopupStartedAt
-            );
-        }
-
         if (attackBar.Page != selectedSlot.Page)
         {
             var pageOptions = await _battleOptions
@@ -1762,10 +1703,15 @@ internal sealed partial class HomeVillageWorkflow
                 .ConfigureAwait(false);
             if (pageOptions.Outcome == BattleOptionsOutcome.MidBattle)
             {
-                return await HandleMidBattleRetryAsync(
+                return await HandleDropMidBattleRetryAsync(
+                        ctx,
+                        battle,
+                        troopKey,
                         preferredSlotCenter,
+                        checkHeroesOnPopup,
                         "page switch interrupted by Battle Options popup",
-                        popupStartedAt
+                        popupStartedAt,
+                        cancellationToken
                     )
                     .ConfigureAwait(false);
             }
@@ -1816,10 +1762,15 @@ internal sealed partial class HomeVillageWorkflow
             }
             if (preOptions.Outcome == BattleOptionsOutcome.MidBattle)
             {
-                return await HandleMidBattleRetryAsync(
+                return await HandleDropMidBattleRetryAsync(
+                        ctx,
+                        battle,
+                        troopKey,
                         preferredSlotCenter,
+                        checkHeroesOnPopup,
                         "interrupted by Battle Options popup before tap",
-                        popupStartedAt
+                        popupStartedAt,
+                        cancellationToken
                     )
                     .ConfigureAwait(false);
             }
@@ -1828,38 +1779,62 @@ internal sealed partial class HomeVillageWorkflow
         return (PreTapOutcome.Ready, preferredSlotCenter, popupStartedAt);
     }
 
-    private static Point RefreshPreferredSlotCenter(
-        List<DeploymentSlot> slots,
+    private async Task<(
+        PreTapOutcome Outcome,
+        Point PreferredSlotCenter,
+        long? PopupStartedAt
+    )> HandleDropMidBattleRetryAsync(
+        WorkflowContext ctx,
+        BattleSession battle,
         string troopKey,
-        Point preferredSlotCenter
-    )
-    {
-        var refreshedIndex = FindDeploymentSlotIndex(slots, troopKey, preferredSlotCenter);
-        return refreshedIndex >= 0 ? slots[refreshedIndex].Center : preferredSlotCenter;
-    }
-
-    private static (bool CanRetry, long? PopupStartedAt) TryLogDropPopupRetry(
-        Logger logger,
-        string troopKey,
+        Point preferredSlotCenter,
+        bool checkHeroesOnPopup,
         string detail,
-        long? popupStartedAt
+        long? popupStartedAt,
+        CancellationToken cancellationToken
     )
     {
+        if (
+            checkHeroesOnPopup
+            && await CheckDueHeroesAsync(
+                    ctx,
+                    battle,
+                    suppressWarden: false,
+                    minIntervalMs: 0,
+                    providedFrame: null,
+                    cancellationToken
+                )
+                .ConfigureAwait(false)
+        )
+        {
+            return (PreTapOutcome.Abort, preferredSlotCenter, popupStartedAt);
+        }
+
+        var refreshedIndex = FindDeploymentSlotIndex(
+            battle.AttackBar.Slots,
+            troopKey,
+            preferredSlotCenter
+        );
+        var refreshedCenter =
+            refreshedIndex >= 0
+                ? battle.AttackBar.Slots[refreshedIndex].Center
+                : preferredSlotCenter;
+
         var (canRetry, updatedPopupStartedAt) = CheckPopupRetry(popupStartedAt);
         if (!canRetry)
         {
-            logger.Warn(
+            ctx.Logger.Warn(
                 $"Gave up dropping {troopKey} after {AppConstants.Timeout3Ms / 1000}s of Battle Options interruptions"
             );
-            return (false, updatedPopupStartedAt);
+            return (PreTapOutcome.Stop, refreshedCenter, updatedPopupStartedAt);
         }
 
         var elapsedMs = (int)
             Stopwatch.GetElapsedTime(updatedPopupStartedAt!.Value).TotalMilliseconds;
-        logger.Debug(
+        ctx.Logger.Debug(
             $"troop={troopKey} interrupted='{detail}' elapsedMs={elapsedMs} limitMs={AppConstants.Timeout3Ms}"
         );
-        return (true, updatedPopupStartedAt);
+        return (PreTapOutcome.Retry, refreshedCenter, updatedPopupStartedAt);
     }
 
     private async Task<bool> DelayAfterTapAsync(
@@ -1964,7 +1939,7 @@ internal sealed partial class HomeVillageWorkflow
 
         if (Vision.MatchPixels(liveFrame, ScreenCatalog.EndBattlePopup))
         {
-            battle.EndBattleFrame = liveFrame;
+            battle.EndBattleSeen = true;
             return (LiveSyncOutcome.Aborted, preferredSlotCenter, missingSlotSince);
         }
 

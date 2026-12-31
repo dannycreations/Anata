@@ -309,11 +309,15 @@ internal sealed class MainForm : Form
 
         if (GetSelectedSession() is { IsRunning: true } session)
         {
-            var stats = session.SnapshotStats();
-            _view.UpdateElapsed(MainController.FormatElapsed(stats.Elapsed));
             if (_view.IsStatsSelected)
             {
+                var stats = session.SnapshotStats();
+                _view.UpdateElapsed(MainController.FormatElapsed(stats.Elapsed));
                 _statsView.UpdateStats(stats);
+            }
+            else
+            {
+                _view.UpdateElapsed(MainController.FormatElapsed(session.SnapshotElapsed()));
             }
         }
     }
@@ -352,14 +356,19 @@ internal sealed class MainForm : Form
             return;
         }
 
-        var stats = session?.SnapshotStats() ?? StatsSnapshot.Empty;
-        _view.UpdateStatus(
-            session?.Resources,
-            MainController.FormatElapsed(session?.IsRunning == true ? stats.Elapsed : null)
-        );
         if (_view.IsStatsSelected)
         {
+            var stats = session?.SnapshotStats() ?? StatsSnapshot.Empty;
+            _view.UpdateStatus(
+                session?.Resources,
+                MainController.FormatElapsed(session?.IsRunning == true ? stats.Elapsed : null)
+            );
             _statsView.UpdateStats(stats);
+        }
+        else
+        {
+            var elapsed = session?.IsRunning == true ? session.SnapshotElapsed() : null;
+            _view.UpdateStatus(session?.Resources, MainController.FormatElapsed(elapsed));
         }
     }
 

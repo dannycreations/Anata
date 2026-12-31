@@ -29,11 +29,6 @@ internal static class ScreenFixtures
             .ToArray();
     }
 
-    public static FixtureEntry Find(Func<FixtureEntry, bool> predicate) =>
-        ValuedEntries().Single(predicate);
-
-    public static ImageFrame Load(Func<FixtureEntry, bool> predicate) => Find(predicate).Load();
-
     internal static ImageFrame LoadPng(string path)
     {
         using var bitmap = new Bitmap(path);

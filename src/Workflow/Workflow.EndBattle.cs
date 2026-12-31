@@ -6,7 +6,7 @@ namespace Anata.Workflow;
 
 internal static class EndBattleHandler
 {
-    internal static readonly int ReportDelayMs = AppConstants.Delay4Ms + 1000;
+    private const int ReportDelayMs = AppConstants.Delay4Ms + 1000;
 
     public static void Register(WorkflowEngine engine)
     {
@@ -82,12 +82,7 @@ internal static class EndBattleHandler
     )
     {
         var report = await EndBattleReport
-            .ReadAsync(
-                ct => ctx.Vision.CaptureAsync(ct),
-                cancellationToken,
-                initialFrame: settledFrame,
-                bonusSettleDelay: TimeSpan.Zero
-            )
+            .ReadAsync(ctx.Vision.CaptureAsync, settledFrame, cancellationToken)
             .ConfigureAwait(false);
 
         if (report is null)
@@ -145,42 +140,30 @@ internal static class EndBattleReport
 {
     public static async Task<EndBattleResult?> ReadAsync(
         Func<CancellationToken, Task<ImageFrame>> capture,
-        CancellationToken cancellationToken,
-        TimeSpan? timeout = null,
-        ImageFrame? initialFrame = null,
-        TimeSpan? bonusSettleDelay = null
+        ImageFrame initialFrame,
+        CancellationToken cancellationToken
     )
     {
-        var limit = timeout ?? TimeSpan.FromMilliseconds(AppConstants.TimeoutMs);
-        var settleDelay = bonusSettleDelay
-            ?? TimeSpan.FromMilliseconds(EndBattleHandler.ReportDelayMs);
         var timer = Stopwatch.StartNew();
-        var frame = initialFrame;
-        var bonusSettlePending = false;
+        ImageFrame? frame = initialFrame;
         while (true)
         {
             frame ??= await capture(cancellationToken).ConfigureAwait(false);
-            if (TryReadCore(frame, out var gold, out var elixir, out var stars))
+            if (TryReadCore(frame, cancellationToken, out var gold, out var elixir, out var stars))
             {
                 // Bonus loot is only presented on reports with at least one star.
                 var bonusPercent =
                     stars >= 1
-                        ? Reader.ReadBonusPercent(frame, ScreenCatalog.EndBattleBonusPercent)
+                        ? Reader.ReadBonusPercent(
+                            frame,
+                            ScreenCatalog.EndBattleBonusPercent,
+                            cancellationToken
+                        )
                         : 0L;
-                if (settleDelay > TimeSpan.Zero && !bonusSettlePending && bonusPercent > 0)
-                {
-                    bonusSettlePending = true;
-                    await Vision
-                        .DelayAsync((int)settleDelay.TotalMilliseconds, cancellationToken)
-                        .ConfigureAwait(false);
-                    frame = await capture(cancellationToken).ConfigureAwait(false);
-                    continue;
-                }
-
-                return CompleteReport(frame, gold, elixir, stars, bonusPercent);
+                return CompleteReport(frame, gold, elixir, stars, bonusPercent, cancellationToken);
             }
 
-            if (timer.Elapsed >= limit)
+            if (timer.ElapsedMilliseconds >= AppConstants.TimeoutMs)
             {
                 return null;
             }
@@ -190,52 +173,50 @@ internal static class EndBattleReport
         }
     }
 
-    public static bool TryRead(ImageFrame frame, out EndBattleResult report)
-    {
-        if (!TryReadCore(frame, out var gold, out var elixir, out var stars))
-        {
-            report = null!;
-            return false;
-        }
-
-        // Bonus loot is only presented on reports with at least one star.
-        var bonusPercent =
-            stars >= 1 ? Reader.ReadBonusPercent(frame, ScreenCatalog.EndBattleBonusPercent) : 0L;
-        report = CompleteReport(frame, gold, elixir, stars, bonusPercent);
-        return true;
-    }
-
     private static EndBattleResult CompleteReport(
         ImageFrame frame,
         long gold,
         long elixir,
         int stars,
-        long bonusPercent
+        long bonusPercent,
+        CancellationToken cancellationToken
     )
     {
-        var darkElixir = ReadOptionalLoot(frame);
+        var darkElixir = ReadOptionalLoot(frame, cancellationToken);
         long? bonusGold = null;
         long? bonusElixir = null;
         long? bonusDarkElixir = null;
 
         if (bonusPercent > 0)
         {
-            var readBonusGold = Reader.ReadLoot(frame, ScreenCatalog.EndBattleBonusGold);
-            var readBonusElixir = Reader.ReadLoot(frame, ScreenCatalog.EndBattleBonusElixir);
-            if (readBonusGold.Valid && readBonusElixir.Valid)
+            var readBonusGold = Reader.ReadLoot(
+                frame,
+                ScreenCatalog.EndBattleBonusGold,
+                cancellationToken
+            );
+            if (readBonusGold.Valid)
             {
-                bonusGold = readBonusGold.Value;
-                bonusElixir = readBonusElixir.Value;
-
-                if (Vision.MatchPixels(frame, ScreenCatalog.EndBattleBonusHasDarkElixir))
+                var readBonusElixir = Reader.ReadLoot(
+                    frame,
+                    ScreenCatalog.EndBattleBonusElixir,
+                    cancellationToken
+                );
+                if (readBonusElixir.Valid)
                 {
-                    var readBonusDark = Reader.ReadLoot(
-                        frame,
-                        ScreenCatalog.EndBattleBonusDarkElixir
-                    );
-                    if (readBonusDark.Valid)
+                    bonusGold = readBonusGold.Value;
+                    bonusElixir = readBonusElixir.Value;
+
+                    if (Vision.MatchPixels(frame, ScreenCatalog.EndBattleBonusHasDarkElixir))
                     {
-                        bonusDarkElixir = readBonusDark.Value;
+                        var readBonusDark = Reader.ReadLoot(
+                            frame,
+                            ScreenCatalog.EndBattleBonusDarkElixir,
+                            cancellationToken
+                        );
+                        if (readBonusDark.Valid)
+                        {
+                            bonusDarkElixir = readBonusDark.Value;
+                        }
                     }
                 }
             }
@@ -275,9 +256,15 @@ internal static class EndBattleReport
         );
     }
 
-    private static bool TryReadCore(ImageFrame frame, out long gold, out long elixir, out int stars)
+    private static bool TryReadCore(
+        ImageFrame frame,
+        CancellationToken cancellationToken,
+        out long gold,
+        out long elixir,
+        out int stars
+    )
     {
-        var goldRead = Reader.ReadLoot(frame, ScreenCatalog.EndBattleGold);
+        var goldRead = Reader.ReadLoot(frame, ScreenCatalog.EndBattleGold, cancellationToken);
         gold = goldRead.Value;
         if (!goldRead.Valid)
         {
@@ -286,7 +273,7 @@ internal static class EndBattleReport
             return false;
         }
 
-        var elixirRead = Reader.ReadLoot(frame, ScreenCatalog.EndBattleElixir);
+        var elixirRead = Reader.ReadLoot(frame, ScreenCatalog.EndBattleElixir, cancellationToken);
         elixir = elixirRead.Value;
         if (!elixirRead.Valid)
         {
@@ -298,14 +285,14 @@ internal static class EndBattleReport
         return true;
     }
 
-    private static long? ReadOptionalLoot(ImageFrame frame)
+    private static long? ReadOptionalLoot(ImageFrame frame, CancellationToken cancellationToken)
     {
         if (!Vision.MatchPixels(frame, ScreenCatalog.EndBattleHasDarkElixir))
         {
             return null;
         }
 
-        var read = Reader.ReadLoot(frame, ScreenCatalog.EndBattleDarkElixir);
+        var read = Reader.ReadLoot(frame, ScreenCatalog.EndBattleDarkElixir, cancellationToken);
         return read.Valid ? read.Value : null;
     }
 

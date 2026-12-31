@@ -26,7 +26,7 @@ internal sealed partial class AdbDevice
 
     private bool? _minitouchBinaryReady;
 
-    private volatile bool _warnedMissingMinitouch;
+    private bool _warnedMissingMinitouch;
 
     private volatile bool _warnedMinitouchFallback;
 

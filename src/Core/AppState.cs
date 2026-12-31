@@ -44,7 +44,7 @@ internal sealed class AppState
 
     public void Resume()
     {
-        TaskCompletionSource? gate;
+        TaskCompletionSource gate;
         lock (_pauseGateLock)
         {
             if (!_paused)
@@ -53,11 +53,11 @@ internal sealed class AppState
             }
 
             _paused = false;
-            gate = _resumeGate;
+            gate = _resumeGate!;
             _resumeGate = null;
         }
 
-        gate?.TrySetResult();
+        gate.TrySetResult();
     }
 
     public async Task WaitWhilePausedAsync(CancellationToken cancellationToken)
@@ -66,7 +66,7 @@ internal sealed class AppState
         // the resume signal and this continuation.
         while (true)
         {
-            Task? wait;
+            Task wait;
             lock (_pauseGateLock)
             {
                 if (!_paused)
@@ -74,13 +74,10 @@ internal sealed class AppState
                     return;
                 }
 
-                wait = _resumeGate?.Task;
+                wait = _resumeGate!.Task;
             }
 
-            if (wait is not null)
-            {
-                await wait.WaitAsync(cancellationToken).ConfigureAwait(false);
-            }
+            await wait.WaitAsync(cancellationToken).ConfigureAwait(false);
         }
     }
 }

@@ -18,7 +18,7 @@ internal sealed record ImageFrame
         ArgumentNullException.ThrowIfNull(rgba);
         ArgumentOutOfRangeException.ThrowIfNegative(width);
         ArgumentOutOfRangeException.ThrowIfNegative(height);
-        if (rgba.Length < (long)width * height * 4)
+        if ((long)width * height > rgba.Length / 4)
         {
             throw new ArgumentException(
                 "Frame buffer is shorter than width * height * 4 bytes.",
@@ -1022,7 +1022,6 @@ internal sealed class Vision : IDisposable
         List<string>? searched = null
     )
     {
-        ArgumentException.ThrowIfNullOrWhiteSpace(relativePath);
         var starts = new[] { Directory.GetCurrentDirectory(), AppContext.BaseDirectory };
         var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         foreach (var start in starts)

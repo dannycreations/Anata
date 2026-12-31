@@ -522,18 +522,33 @@ internal sealed class ProfileSession(string name, string directory) : IDisposabl
         }
     }
 
+    public TimeSpan? SnapshotElapsed()
+    {
+        lock (_gate)
+        {
+            return ElapsedLocked();
+        }
+    }
+
     public StatsSnapshot SnapshotStats()
     {
         lock (_gate)
         {
-            if (_startedAt is not { } started)
-            {
-                return StatsSnapshot.Empty;
-            }
-
-            var elapsed = (_stoppedAt ?? DateTime.UtcNow) - started;
-            return _stats.ToSnapshot(elapsed < TimeSpan.Zero ? TimeSpan.Zero : elapsed);
+            return ElapsedLocked() is { } elapsed
+                ? _stats.ToSnapshot(elapsed)
+                : StatsSnapshot.Empty;
         }
+    }
+
+    private TimeSpan? ElapsedLocked()
+    {
+        if (_startedAt is not { } started)
+        {
+            return null;
+        }
+
+        var elapsed = (_stoppedAt ?? DateTime.UtcNow) - started;
+        return elapsed < TimeSpan.Zero ? TimeSpan.Zero : elapsed;
     }
 
     private static void CancelQuietly(CancellationTokenSource? cts)

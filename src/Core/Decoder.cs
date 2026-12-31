@@ -14,9 +14,6 @@ internal sealed class Decoder
     private readonly string[] symbols;
     private readonly Layer[] layers;
 
-    public int Height => modelHeight;
-    public IReadOnlyList<string> Symbols => symbols;
-
     private readonly record struct Tensor(int C, int H, int W, float[] Data);
 
     private readonly record struct FilterTap(int Start, float[] Weights);
@@ -38,9 +35,6 @@ internal sealed class Decoder
         float[] Bias
     );
 
-    public Decoder(string path)
-        : this(File.ReadAllBytes(path)) { }
-
     public Decoder(Stream stream)
     {
         ArgumentNullException.ThrowIfNull(stream);
@@ -53,28 +47,33 @@ internal sealed class Decoder
         (modelHeight, symbols, layers) = ParseModel(ms.GetBuffer().AsSpan(0, (int)ms.Length));
     }
 
-    public Decoder(ReadOnlySpan<byte> data) => (modelHeight, symbols, layers) = ParseModel(data);
-
     public string Read(
-        ReadOnlySpan<byte> rgb,
+        ReadOnlySpan<byte> rgba,
         int width,
         int height,
+        int rowStride,
         string? allow = null,
         CancellationToken cancellationToken = default
     )
     {
         if (width <= 0 || height <= 0)
             return string.Empty;
-        if (rgb.Length < checked(width * height * 3))
+        int minRowBytes = checked(width * 4);
+        if (rowStride < minRowBytes)
+            throw new ArgumentOutOfRangeException(
+                nameof(rowStride),
+                "Row stride must be at least width * 4."
+            );
+        if (rgba.Length < checked((long)(height - 1) * rowStride + minRowBytes))
             throw new ArgumentException(
-                "RGB buffer is smaller than width * height * 3.",
-                nameof(rgb)
+                "RGBA buffer is smaller than required for width, height, and rowStride.",
+                nameof(rgba)
             );
 
         cancellationToken.ThrowIfCancellationRequested();
 
         int outW = checked((int)Math.Max(1L, ((long)width * modelHeight + height / 2) / height));
-        var input = Resize(rgb, width, height, outW, modelHeight);
+        var input = Resize(rgba, width, height, rowStride, outW, modelHeight);
 
         cancellationToken.ThrowIfCancellationRequested();
 
@@ -86,18 +85,19 @@ internal sealed class Decoder
             );
         }
 
-        var allowed = BuildAllowed(allow);
+        var allowed = allow is null ? null : BuildAllowed(allow);
+        int count = allowed?.Length ?? symbols.Length;
         int frames = scores.W;
         var sb = new StringBuilder();
         int previous = 0;
 
         for (int t = 0; t < frames; t++)
         {
-            int best = allowed[0];
+            int best = allowed is null ? 0 : allowed[0];
             float top = scores.Data[best * frames + t];
-            for (int k = 1; k < allowed.Length; k++)
+            for (int k = 1; k < count; k++)
             {
-                int idx = allowed[k];
+                int idx = allowed is null ? k : allowed[k];
                 float v = scores.Data[idx * frames + t];
                 if (v > top)
                 {
@@ -114,16 +114,8 @@ internal sealed class Decoder
         return sb.ToString().Trim();
     }
 
-    private int[] BuildAllowed(string? allow)
+    private int[] BuildAllowed(string allow)
     {
-        if (allow is null)
-        {
-            var all = new int[symbols.Length];
-            for (int i = 0; i < all.Length; i++)
-                all[i] = i;
-            return all;
-        }
-
         var allowed = new List<int>(symbols.Length) { 0, 1 };
         for (int i = 2; i < symbols.Length; i++)
         {
@@ -265,11 +257,17 @@ internal sealed class Decoder
         return layers;
     }
 
-    private static Tensor Resize(ReadOnlySpan<byte> rgb, int width, int height, int outW, int outH)
+    private static Tensor Resize(
+        ReadOnlySpan<byte> rgba,
+        int width,
+        int height,
+        int rowStride,
+        int outW,
+        int outH
+    )
     {
         var across = BuildResizeTaps(width, outW);
         var down = BuildResizeTaps(height, outH);
-        int rowStride = width * 3;
         var tmp = new float[checked(height * outW)];
         var dst = new float[checked(3 * outH * outW)];
 
@@ -283,10 +281,10 @@ internal sealed class Decoder
                 {
                     var tap = across[x];
                     var weights = tap.Weights;
-                    int srcBase = srcRow + tap.Start * 3;
+                    int srcBase = srcRow + tap.Start * 4;
                     float sum = 0f;
                     for (int k = 0; k < weights.Length; k++)
-                        sum += weights[k] * rgb[srcBase + k * 3];
+                        sum += weights[k] * rgba[srcBase + k * 4];
                     tmp[tmpRow + x] = sum;
                 }
             }
@@ -316,25 +314,24 @@ internal sealed class Decoder
             double centre = scale * (i + 0.5);
             int lo = Math.Max((int)(centre - support + 0.5), 0);
             int hi = Math.Min((int)(centre + support + 0.5), inSize);
-            var raw = new double[hi - lo];
+            int count = hi - lo;
             double total = 0.0;
 
             for (int x = lo; x < hi; x++)
-            {
-                double w = Math.Max(0.0, 1.0 - Math.Abs((x - centre + 0.5) / support));
-                raw[x - lo] = w;
-                total += w;
-            }
+                total += TriangleWeight(x, centre, support);
 
-            var weights = new float[raw.Length];
-            for (int k = 0; k < raw.Length; k++)
-                weights[k] = (float)(raw[k] / total);
+            var weights = new float[count];
+            for (int k = 0; k < count; k++)
+                weights[k] = (float)(TriangleWeight(lo + k, centre, support) / total);
 
             taps[i] = new FilterTap(lo, weights);
         }
 
         return taps;
     }
+
+    private static double TriangleWeight(int x, double centre, double support) =>
+        Math.Max(0.0, 1.0 - Math.Abs((x - centre + 0.5) / support));
 
     private static Tensor Run(Layer[] layers, Tensor x)
     {
