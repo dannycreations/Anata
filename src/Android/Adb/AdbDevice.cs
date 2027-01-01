@@ -28,7 +28,7 @@ internal sealed partial class AdbDevice : IDisposable
 
     private readonly string _adbPath;
 
-    private readonly string _serial;
+    private string _serial;
 
     private readonly Logger? _logger;
 
@@ -60,6 +60,8 @@ internal sealed partial class AdbDevice : IDisposable
 
     private int _disposed;
 
+    private string Serial => Volatile.Read(ref _serial);
+
     private bool IsDisposed => Volatile.Read(ref _disposed) != 0;
 
     public AdbDevice(string adbPath, string serial, Logger? logger = null)
@@ -70,6 +72,20 @@ internal sealed partial class AdbDevice : IDisposable
         _adbPath = adbPath;
         _serial = serial;
         _logger = logger;
+    }
+
+    public bool UpdateSerial(string serial)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(serial);
+        var previous = Volatile.Read(ref _serial);
+        if (string.Equals(previous, serial, StringComparison.OrdinalIgnoreCase))
+        {
+            return false;
+        }
+
+        Volatile.Write(ref _serial, serial);
+        _logger?.Debug($"Updated adb serial {previous} -> {serial}");
+        return true;
     }
 
     public async Task StartServerAsync(CancellationToken cancellationToken = default)
@@ -96,14 +112,15 @@ internal sealed partial class AdbDevice : IDisposable
         CancellationToken cancellationToken = default
     )
     {
-        _logger?.Debug($"Connecting adb serial={_serial}");
-        var result = await RunRawAsync(["connect", _serial], cancellationToken, timeoutMs)
+        var serial = Serial;
+        _logger?.Debug($"Connecting adb serial={serial}");
+        var result = await RunRawAsync(["connect", serial], cancellationToken, timeoutMs)
             .ConfigureAwait(false);
         var stdout = result.Stdout.Trim();
         var stderr = result.Stderr.Trim();
         if (result.ExitCode != 0)
         {
-            _logger?.Warn($"adb connect failed serial={_serial} (exit={result.ExitCode})");
+            _logger?.Warn($"adb connect failed serial={serial} (exit={result.ExitCode})");
             var detail = stderr.Length > 0 ? stderr : stdout;
             if (detail.Length > 0)
             {
@@ -119,6 +136,33 @@ internal sealed partial class AdbDevice : IDisposable
 
         return stdout.StartsWith("connected to", StringComparison.OrdinalIgnoreCase)
             || stdout.StartsWith("already connected to", StringComparison.OrdinalIgnoreCase);
+    }
+
+    public async Task DisconnectAsync(
+        int timeoutMs = AppConstants.TimeoutMs,
+        CancellationToken cancellationToken = default
+    )
+    {
+        var serial = Serial;
+        _logger?.Debug($"Disconnecting adb serial={serial}");
+        var result = await RunRawAsync(["disconnect", serial], cancellationToken, timeoutMs)
+            .ConfigureAwait(false);
+        var stdout = result.Stdout.Trim();
+        var stderr = result.Stderr.Trim();
+        var detail = stdout.Length > 0 ? stdout : stderr;
+        if (result.ExitCode != 0)
+        {
+            _logger?.Debug(
+                $"adb disconnect failed serial={serial} (exit={result.ExitCode})"
+                    + (detail.Length > 0 ? $" output='{detail}'" : string.Empty)
+            );
+            return;
+        }
+
+        if (detail.Length > 0)
+        {
+            _logger?.Debug($"adb disconnect response='{detail}'");
+        }
     }
 
     public async Task<AdbConnectionState> GetConnectionStateAsync(
@@ -244,7 +288,7 @@ internal sealed partial class AdbDevice : IDisposable
                     if (remainingMs <= 0)
                     {
                         throw new DeviceOfflineException(
-                            $"Persistent screencap recovery timed out serial={_serial} limit={AppConstants.Timeout4Ms / 1000}s."
+                            $"Persistent screencap recovery timed out serial={Serial} limit={AppConstants.Timeout4Ms / 1000}s."
                         );
                     }
 
@@ -274,8 +318,8 @@ internal sealed partial class AdbDevice : IDisposable
                         {
                             throw new DeviceOfflineException(
                                 timedOut
-                                    ? $"Persistent screencap timed out serial={_serial} elapsed={recoveryTimer.Elapsed.TotalSeconds:0.0}s limit={AppConstants.Timeout4Ms / 1000}s binarySafe={wasRawMode}."
-                                    : $"Persistent screencap failed serial={_serial} elapsed={recoveryTimer.Elapsed.TotalSeconds:0.0}s limit={AppConstants.Timeout4Ms / 1000}s binarySafe={wasRawMode} err='{ex.GetType().Name}: {ex.Message}'."
+                                    ? $"Persistent screencap timed out serial={Serial} elapsed={recoveryTimer.Elapsed.TotalSeconds:0.0}s limit={AppConstants.Timeout4Ms / 1000}s binarySafe={wasRawMode}."
+                                    : $"Persistent screencap failed serial={Serial} elapsed={recoveryTimer.Elapsed.TotalSeconds:0.0}s limit={AppConstants.Timeout4Ms / 1000}s binarySafe={wasRawMode} err='{ex.GetType().Name}: {ex.Message}'."
                             );
                         }
 
@@ -318,7 +362,7 @@ internal sealed partial class AdbDevice : IDisposable
 
     public async Task ResetAsync(CancellationToken cancellationToken = default)
     {
-        _logger?.Debug("Resetting persistent adb streams (screencap, minitouch)");
+        _logger?.Debug("Resetting adb connection and persistent streams (screencap, minitouch)");
         await RunGatedAsync(
                 _captureGate,
                 _ =>
@@ -341,6 +385,14 @@ internal sealed partial class AdbDevice : IDisposable
                 cancellationToken
             )
             .ConfigureAwait(false);
+        try
+        {
+            await DisconnectAsync(AppConstants.TimeoutMs, cancellationToken).ConfigureAwait(false);
+        }
+        catch (InvalidOperationException ex)
+        {
+            _logger?.Debug($"adb disconnect skipped serial={Serial} err='{ex.Message}'");
+        }
     }
 
     private async Task<T> RunGatedAsync<T>(
@@ -451,7 +503,7 @@ internal sealed partial class AdbDevice : IDisposable
         if (!TryStartPersistentProcess(arguments, out var process))
         {
             throw new InvalidOperationException(
-                $"Failed to start adb executable '{_adbPath}' for persistent screencap serial={_serial} args='{string.Join(' ', arguments)}'."
+                $"Failed to start adb executable '{_adbPath}' for persistent screencap serial={Serial} args='{string.Join(' ', arguments)}'."
             );
         }
 
@@ -723,7 +775,7 @@ internal sealed partial class AdbDevice : IDisposable
         }
     }
 
-    private string[] DeviceArguments(params string[] command) => ["-s", _serial, .. command];
+    private string[] DeviceArguments(params string[] command) => ["-s", Serial, .. command];
 
     private static bool HasLaunchError(string output) =>
         output.Contains("Error:", StringComparison.OrdinalIgnoreCase)
@@ -766,14 +818,14 @@ internal sealed partial class AdbDevice : IDisposable
     private void ThrowIfOffline(string[] arguments, int exitCode, string stderr)
     {
         var error = stderr.Trim();
-        if (IsOfflineError(error, _serial))
+        if (IsOfflineError(error, Serial))
         {
             throw new DeviceOfflineException(FormatCommandFailure(arguments, exitCode, error));
         }
     }
 
     private string FormatCommandFailure(string[] arguments, int exitCode, string error) =>
-        $"adb command '{string.Join(' ', arguments)}' serial={_serial} failed exit={exitCode}. stderr='{error}'";
+        $"adb command '{string.Join(' ', arguments)}' serial={Serial} failed exit={exitCode}. stderr='{error}'";
 
     private async Task RunAsync(string[] arguments, CancellationToken cancellationToken)
     {
@@ -806,7 +858,7 @@ internal sealed partial class AdbDevice : IDisposable
             throw new DeviceOfflineException(
                 string.Create(
                     CultureInfo.InvariantCulture,
-                    $"adb command '{string.Join(' ', arguments)}' timed out after {timeoutMs / 1000.0:0.###}s serial={_serial}."
+                    $"adb command '{string.Join(' ', arguments)}' timed out after {timeoutMs / 1000.0:0.###}s serial={Serial}."
                 )
             );
         }
@@ -816,7 +868,7 @@ internal sealed partial class AdbDevice : IDisposable
             cancellationToken.ThrowIfCancellationRequested();
 
             throw new InvalidOperationException(
-                $"Failed to run adb executable '{_adbPath}' serial={_serial} args='{string.Join(' ', arguments)}'.",
+                $"Failed to run adb executable '{_adbPath}' serial={Serial} args='{string.Join(' ', arguments)}'.",
                 ex
             );
         }

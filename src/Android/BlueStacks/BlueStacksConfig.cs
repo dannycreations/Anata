@@ -282,33 +282,38 @@ internal sealed class BlueStacksConfig(Logger logger, AppConfig config)
             return null;
         }
 
-        var key = $"bst.instance.{instance.Trim()}.adb_port";
+        var normalizedInstance = instance.Trim();
+        var statusKey = $"bst.instance.{normalizedInstance}.status.adb_port";
+        var configuredKey = $"bst.instance.{normalizedInstance}.adb_port";
+        string? statusPortText = null;
+        string? configuredPortText = null;
         try
         {
             foreach (var line in File.ReadLines(path))
             {
+                if (!TrySplitEntry(line, out var lineKey, out var value))
+                {
+                    continue;
+                }
+
                 if (
-                    TrySplitEntry(line, out var lineKey, out var value)
-                    && lineKey.Equals(key.AsSpan(), StringComparison.OrdinalIgnoreCase)
+                    statusPortText is null
+                    && lineKey.Equals(statusKey.AsSpan(), StringComparison.OrdinalIgnoreCase)
                 )
                 {
-                    var portText = value.Trim().Trim('"');
-                    if (
-                        int.TryParse(
-                            portText,
-                            NumberStyles.None,
-                            CultureInfo.InvariantCulture,
-                            out var port
-                        ) && port is >= 1 and <= 65535
-                    )
-                    {
-                        failureReason = null;
-                        return $"127.0.0.1:{port}";
-                    }
+                    statusPortText = value.Trim().Trim('"').ToString();
+                }
+                else if (
+                    configuredPortText is null
+                    && lineKey.Equals(configuredKey.AsSpan(), StringComparison.OrdinalIgnoreCase)
+                )
+                {
+                    configuredPortText = value.Trim().Trim('"').ToString();
+                }
 
-                    failureReason =
-                        $"key '{key}' has invalid port '{portText}' in '{path}' (expected 1-65535)";
-                    return null;
+                if (statusPortText is not null && configuredPortText is not null)
+                {
+                    break;
                 }
             }
         }
@@ -318,7 +323,43 @@ internal sealed class BlueStacksConfig(Logger logger, AppConfig config)
             return null;
         }
 
-        failureReason = $"key '{key}' not found in '{path}'";
+        static bool TryParsePort(string? portText, out int port)
+        {
+            port = 0;
+            return portText is not null
+                && int.TryParse(portText, NumberStyles.None, CultureInfo.InvariantCulture, out port)
+                && port is >= 1 and <= 65535;
+        }
+
+        // Prefer BlueStacks' live status.adb_port over the static adb_port because BlueStacks
+        // switches the bound port dynamically when the configured port is occupied.
+        if (TryParsePort(statusPortText, out var statusPort))
+        {
+            failureReason = null;
+            return $"127.0.0.1:{statusPort}";
+        }
+
+        if (TryParsePort(configuredPortText, out var configuredPort))
+        {
+            failureReason = null;
+            return $"127.0.0.1:{configuredPort}";
+        }
+
+        if (configuredPortText is not null)
+        {
+            failureReason =
+                $"key '{configuredKey}' has invalid port '{configuredPortText}' in '{path}' (expected 1-65535)";
+            return null;
+        }
+
+        if (statusPortText is not null)
+        {
+            failureReason =
+                $"key '{statusKey}' has invalid port '{statusPortText}' in '{path}' (expected 1-65535)";
+            return null;
+        }
+
+        failureReason = $"key '{configuredKey}' not found in '{path}'";
         return null;
     }
 

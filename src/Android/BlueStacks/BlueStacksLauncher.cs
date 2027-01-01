@@ -30,9 +30,6 @@ internal sealed class BlueStacksLauncher(
             )
             {
                 await device.StartServerAsync(cancellationToken).ConfigureAwait(false);
-                await device
-                    .ConnectAsync(AppConstants.Timeout3Ms, cancellationToken)
-                    .ConfigureAwait(false);
                 logger.Info($"Attached to running BlueStacks instance '{config.EmulatorInstance}'");
                 logger.Debug($"host=0x{host:X} client={width}x{height}");
                 attached = true;
@@ -66,7 +63,20 @@ internal sealed class BlueStacksLauncher(
             LaunchGate.Release();
         }
 
-        if (!attached && !await WaitForBootAsync(cancellationToken).ConfigureAwait(false))
+        if (
+            attached
+            && !await WaitForAdbConnectionAsync(
+                    Stopwatch.StartNew(),
+                    onPoll: null,
+                    cancellationToken
+                )
+                .ConfigureAwait(false)
+        )
+        {
+            return false;
+        }
+
+        if (!await WaitForBootAsync(cancellationToken).ConfigureAwait(false))
         {
             return false;
         }
@@ -315,82 +325,13 @@ internal sealed class BlueStacksLauncher(
             }
 
             if (
-                !await WaitUntilAsync(
-                        async () =>
-                        {
+                !await WaitForAdbConnectionAsync(
+                        timer,
+                        () =>
                             BlueStacksWindow.SendInstanceWindowsToBackground(
                                 config.EmulatorInstance,
                                 launchedProcess.ProcessId
-                            );
-
-                            var connectionState = AdbConnectionState.Disconnected;
-                            if (
-                                !await TryProbeAsync(
-                                        async attemptTimeoutMs =>
-                                        {
-                                            connectionState = await device
-                                                .GetConnectionStateAsync(
-                                                    attemptTimeoutMs,
-                                                    cancellationToken
-                                                )
-                                                .ConfigureAwait(false);
-                                            return true;
-                                        },
-                                        timer,
-                                        AppConstants.Timeout5Ms,
-                                        AppConstants.TimeoutMs,
-                                        "ADB connection check",
-                                        cancellationToken
-                                    )
-                                    .ConfigureAwait(false)
-                            )
-                            {
-                                return false;
-                            }
-
-                            if (connectionState != AdbConnectionState.Disconnected)
-                            {
-                                return connectionState == AdbConnectionState.Online;
-                            }
-
-                            var connectSucceeded = false;
-                            if (
-                                !await TryProbeAsync(
-                                        async attemptTimeoutMs =>
-                                        {
-                                            connectSucceeded = await device
-                                                .ConnectAsync(attemptTimeoutMs, cancellationToken)
-                                                .ConfigureAwait(false);
-                                            return true;
-                                        },
-                                        timer,
-                                        AppConstants.Timeout5Ms,
-                                        AppConstants.Timeout3Ms,
-                                        "ADB connect",
-                                        cancellationToken
-                                    )
-                                    .ConfigureAwait(false) || !connectSucceeded
-                            )
-                            {
-                                return false;
-                            }
-
-                            return await TryProbeAsync(
-                                    attemptTimeoutMs =>
-                                        device.IsConnectedAsync(
-                                            attemptTimeoutMs,
-                                            cancellationToken
-                                        ),
-                                    timer,
-                                    AppConstants.Timeout5Ms,
-                                    AppConstants.TimeoutMs,
-                                    "ADB connection check",
-                                    cancellationToken
-                                )
-                                .ConfigureAwait(false);
-                        },
-                        "ADB connection",
-                        timer,
+                            ),
                         cancellationToken
                     )
                     .ConfigureAwait(false)
@@ -414,6 +355,139 @@ internal sealed class BlueStacksLauncher(
                 BlueStacksWindow.UnlockForeground();
             }
         }
+    }
+
+    private async Task<bool> WaitForAdbConnectionAsync(
+        Stopwatch timer,
+        Action? onPoll,
+        CancellationToken cancellationToken
+    )
+    {
+        long? offlineSinceMs = null;
+        return await WaitUntilAsync(
+                async () =>
+                {
+                    onPoll?.Invoke();
+
+                    var resolvedSerial = BlueStacksConfig.ResolveAdbSerial(
+                        config.EmulatorInstance,
+                        out _
+                    );
+                    if (resolvedSerial is not null && device.UpdateSerial(resolvedSerial))
+                    {
+                        offlineSinceMs = null;
+                    }
+
+                    var connectionState = AdbConnectionState.Disconnected;
+                    if (
+                        !await TryProbeAsync(
+                                async attemptTimeoutMs =>
+                                {
+                                    connectionState = await device
+                                        .GetConnectionStateAsync(
+                                            attemptTimeoutMs,
+                                            cancellationToken
+                                        )
+                                        .ConfigureAwait(false);
+                                    return true;
+                                },
+                                timer,
+                                AppConstants.Timeout5Ms,
+                                AppConstants.TimeoutMs,
+                                "ADB connection check",
+                                cancellationToken
+                            )
+                            .ConfigureAwait(false)
+                    )
+                    {
+                        return false;
+                    }
+
+                    if (connectionState == AdbConnectionState.Online)
+                    {
+                        return true;
+                    }
+
+                    if (connectionState == AdbConnectionState.Offline)
+                    {
+                        var nowMs = timer.ElapsedMilliseconds;
+                        if (offlineSinceMs is not { } sinceMs)
+                        {
+                            offlineSinceMs = nowMs;
+                            logger.Debug(
+                                $"ADB connection is offline; waiting {AppConstants.Delay4Ms / 1000}s before reconnect"
+                            );
+                            return false;
+                        }
+
+                        if (nowMs - sinceMs < AppConstants.Delay4Ms)
+                        {
+                            return false;
+                        }
+
+                        logger.Debug(
+                            $"ADB connection stayed offline for {(nowMs - sinceMs) / 1000.0:0.0}s; disconnecting and reconnecting"
+                        );
+                        if (
+                            !await TryProbeAsync(
+                                    async attemptTimeoutMs =>
+                                    {
+                                        await device
+                                            .DisconnectAsync(attemptTimeoutMs, cancellationToken)
+                                            .ConfigureAwait(false);
+                                        return true;
+                                    },
+                                    timer,
+                                    AppConstants.Timeout5Ms,
+                                    AppConstants.TimeoutMs,
+                                    "ADB disconnect",
+                                    cancellationToken
+                                )
+                                .ConfigureAwait(false)
+                        )
+                        {
+                            offlineSinceMs = timer.ElapsedMilliseconds;
+                            return false;
+                        }
+                    }
+                    else
+                    {
+                        offlineSinceMs = null;
+                    }
+
+                    var connected =
+                        await TryProbeAsync(
+                                attemptTimeoutMs =>
+                                    device.ConnectAsync(attemptTimeoutMs, cancellationToken),
+                                timer,
+                                AppConstants.Timeout5Ms,
+                                AppConstants.Timeout3Ms,
+                                "ADB connect",
+                                cancellationToken
+                            )
+                            .ConfigureAwait(false)
+                        && await TryProbeAsync(
+                                attemptTimeoutMs =>
+                                    device.IsConnectedAsync(attemptTimeoutMs, cancellationToken),
+                                timer,
+                                AppConstants.Timeout5Ms,
+                                AppConstants.TimeoutMs,
+                                "ADB connection check",
+                                cancellationToken
+                            )
+                            .ConfigureAwait(false);
+                    if (!connected && connectionState == AdbConnectionState.Offline)
+                    {
+                        offlineSinceMs = timer.ElapsedMilliseconds;
+                    }
+
+                    return connected;
+                },
+                "ADB connection",
+                timer,
+                cancellationToken
+            )
+            .ConfigureAwait(false);
     }
 
     private async Task<bool> WaitUntilAsync(
@@ -460,7 +534,7 @@ internal sealed class BlueStacksLauncher(
         CancellationToken cancellationToken
     )
     {
-        var remainingMs = RemainingTimeoutMs(timer, totalTimeoutMs);
+        var remainingMs = totalTimeoutMs - timer.ElapsedMilliseconds;
         if (remainingMs <= 0)
         {
             return false;
@@ -468,7 +542,8 @@ internal sealed class BlueStacksLauncher(
 
         try
         {
-            return await probe(Math.Min(remainingMs, maxAttemptTimeoutMs)).ConfigureAwait(false);
+            return await probe((int)Math.Min(remainingMs, maxAttemptTimeoutMs))
+                .ConfigureAwait(false);
         }
         catch (DeviceOfflineException ex)
         {
@@ -478,12 +553,6 @@ internal sealed class BlueStacksLauncher(
             );
             return false;
         }
-    }
-
-    private static int RemainingTimeoutMs(Stopwatch timer, int timeoutMs)
-    {
-        var remaining = timeoutMs - timer.ElapsedMilliseconds;
-        return remaining <= 0 ? 0 : (int)Math.Min(remaining, int.MaxValue);
     }
 
     private async Task ConfigureWindowManagerAsync(CancellationToken cancellationToken)
