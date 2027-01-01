@@ -1,9 +1,10 @@
+using System.Diagnostics;
 using Anata.Catalog;
 using Anata.Core;
 
 namespace Anata.Workflow;
 
-internal static class ObstacleHandler
+internal sealed class ObstacleHandler
 {
     private sealed record SimpleModalRule(
         string Name,
@@ -45,6 +46,11 @@ internal static class ObstacleHandler
             ScreenCatalog.OffersWindow,
             "Closing Offers window"
         ),
+        new(
+            nameof(ScreenCatalog.GoldPassWindow),
+            ScreenCatalog.GoldPassWindow,
+            "Closing Gold Pass window"
+        ),
         new(nameof(ScreenCatalog.ChatWindow), ScreenCatalog.ChatWindow, "Closing chat window"),
         new(
             nameof(ScreenCatalog.RaidWeekendWindow),
@@ -63,7 +69,9 @@ internal static class ObstacleHandler
         ),
     ];
 
-    public static void Register(WorkflowEngine engine)
+    private Stopwatch? _liveReplayTimer;
+
+    public void Register(WorkflowEngine engine)
     {
         foreach (var rule in FatalRules)
         {
@@ -97,5 +105,62 @@ internal static class ObstacleHandler
                 )
             );
         }
+
+        engine.Register(
+            new(
+                nameof(ScreenCatalog.LiveReplayEndScreen),
+                WorkflowPriority.Modal,
+                ctx => Vision.MatchPixels(ctx.Frame, ScreenCatalog.LiveReplayEndScreen),
+                async (ctx, ct) =>
+                {
+                    await ctx
+                        .Vision.ClickAsync(ScreenCatalog.LiveReplayEndScreen, ct)
+                        .ConfigureAwait(false);
+                    OnLiveReplayAbsent(ctx.Logger);
+                    ctx.Logger.Info("Closing live replay end screen");
+                    return 0;
+                }
+            )
+        );
+        engine.Register(
+            new(
+                nameof(ScreenCatalog.LiveReplayScreen),
+                WorkflowPriority.LiveReplay,
+                ctx => Vision.MatchPixels(ctx.Frame, ScreenCatalog.LiveReplayScreen),
+                HandleLiveReplayAsync
+            )
+        );
+        engine.RegisterRestartReset(Reset);
+    }
+
+    public void OnLiveReplayAbsent(Logger logger)
+    {
+        if (_liveReplayTimer is not { } timer)
+        {
+            return;
+        }
+
+        logger.Debug($"Live replay ended elapsed={timer.Elapsed.TotalSeconds:0.0}s");
+        _liveReplayTimer = null;
+    }
+
+    public void Reset() => _liveReplayTimer = null;
+
+    private async Task<int> HandleLiveReplayAsync(
+        WorkflowContext ctx,
+        CancellationToken cancellationToken
+    )
+    {
+        (_liveReplayTimer, var delayMs) = await WorkflowEngine
+            .HandleWaitTimeoutAsync(
+                ctx,
+                _liveReplayTimer,
+                AppConstants.Timeout6Ms,
+                "Live replay in progress; waiting",
+                "Live replay stayed active past timeout",
+                cancellationToken
+            )
+            .ConfigureAwait(false);
+        return delayMs;
     }
 }

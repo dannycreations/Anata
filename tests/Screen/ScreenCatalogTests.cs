@@ -183,30 +183,9 @@ public sealed class ScreenCatalogTests
     }
 
     [Fact]
-    public void NetworkConnection_MatchesOnlyWithEnoughPixels()
-    {
-        var spec = ScreenCatalog.NetworkConnection.Pixels![3];
-
-        static ImageFrame BuildArcsFrame(int count0, int count1, int count2, int count3)
-        {
-            var rgba = new byte[FullFrameWidth * FullFrameHeight * 4];
-            StampRect(rgba, 408, 342, 40, 12, 0xFF7824, count0);
-            StampRect(rgba, 408, 376, 40, 16, 0xFF7824, count1);
-            StampRect(rgba, 398, 358, 16, 20, 0xFF7824, count2);
-            StampRect(rgba, 444, 358, 17, 20, 0xFF7824, count3);
-            return new ImageFrame(rgba, FullFrameWidth, FullFrameHeight);
-        }
-
-        Assert.True(Vision.MatchPattern(BuildArcsFrame(12, 25, 25, 20), spec));
-        Assert.False(Vision.MatchPattern(BuildArcsFrame(12, 25, 25, 19), spec));
-        Assert.False(Vision.MatchPattern(BuildArcsFrame(0, 25, 25, 20), spec));
-        Assert.False(Vision.MatchPattern(FrameWithPixels(), spec));
-    }
-
-    [Fact]
     public void NetworkConnection_PointPatterns_RequireAllAnchors()
     {
-        var pointSpecs = ScreenCatalog.NetworkConnection.Pixels!.Take(3).ToArray();
+        var pointSpecs = ScreenCatalog.NetworkConnection.Pixels!.ToArray();
 
         for (var i = 0; i < pointSpecs.Length; i++)
         {

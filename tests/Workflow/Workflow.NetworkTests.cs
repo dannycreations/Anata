@@ -13,7 +13,7 @@ public sealed class WorkflowNetworkTests
         using var harness = new WorkflowTestHarness();
         var network = new NetworkHandler();
         network.Register(harness.Engine);
-        ObstacleHandler.Register(harness.Engine);
+        new ObstacleHandler().Register(harness.Engine);
 
         var (matched, delayMs) = await harness.StepAsync(
             ScreenCatalog.WelcomeBackWindow,

@@ -8,8 +8,10 @@ internal sealed class ChestHandler
 {
     private enum ChestKind
     {
+        HoggyBank,
         SnackPack,
         TreasureChest,
+        ClashOfCard,
     }
 
     private ChestKind? _activeChest;
@@ -38,6 +40,18 @@ internal sealed class ChestHandler
             ScreenCatalog.TreasureChestRewardScreen,
             "Closing Treasure Chest reward"
         );
+        RegisterReward(
+            engine,
+            nameof(ScreenCatalog.HoggyBankRewardScreen),
+            ScreenCatalog.HoggyBankRewardScreen,
+            "Closing Hoggy Bank reward"
+        );
+        RegisterReward(
+            engine,
+            nameof(ScreenCatalog.ClashOfCardRewardScreen),
+            ScreenCatalog.ClashOfCardRewardScreen,
+            "Closing Clash of Card reward"
+        );
         RegisterChest(
             engine,
             nameof(ScreenCatalog.SnackPackScreen),
@@ -49,6 +63,18 @@ internal sealed class ChestHandler
             nameof(ScreenCatalog.TreasureChestScreen),
             ChestKind.TreasureChest,
             ScreenCatalog.TreasureChestScreen
+        );
+        RegisterChest(
+            engine,
+            nameof(ScreenCatalog.HoggyBankScreen),
+            ChestKind.HoggyBank,
+            ScreenCatalog.HoggyBankScreen
+        );
+        RegisterChest(
+            engine,
+            nameof(ScreenCatalog.ClashOfCardScreen),
+            ChestKind.ClashOfCard,
+            ScreenCatalog.ClashOfCardScreen
         );
         engine.Register(
             new(

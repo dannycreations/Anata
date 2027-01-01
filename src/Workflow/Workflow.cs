@@ -13,6 +13,7 @@ internal enum WorkflowPriority
     Network = 20,
     Modal = 30,
     Chest = 40,
+    LiveReplay = 45,
     PopUp = 50,
     EndBattle = 60,
     Battle = 70,
@@ -963,16 +964,33 @@ internal sealed class WorkflowEngine(
         _sorted = true;
     }
 
-    internal static async Task<(Stopwatch? Timer, int DelayMs)> HandleFindUnavailableAsync(
+    internal static Task<(Stopwatch? Timer, int DelayMs)> HandleFindUnavailableAsync(
         WorkflowContext ctx,
         Stopwatch? timer,
         int timeoutMs,
+        CancellationToken cancellationToken
+    ) =>
+        HandleWaitTimeoutAsync(
+            ctx,
+            timer,
+            timeoutMs,
+            "Find button unavailable; waiting for cooldown",
+            "Find button stayed unavailable past timeout",
+            cancellationToken
+        );
+
+    internal static async Task<(Stopwatch? Timer, int DelayMs)> HandleWaitTimeoutAsync(
+        WorkflowContext ctx,
+        Stopwatch? timer,
+        int timeoutMs,
+        string waitMessage,
+        string timeoutMessage,
         CancellationToken cancellationToken
     )
     {
         if (timer is null)
         {
-            ctx.Logger.Info("Find button unavailable; waiting for cooldown");
+            ctx.Logger.Info(waitMessage);
             ctx.Logger.Debug($"timeoutMs={timeoutMs} pollMs={AppConstants.DelayMs}");
             return (Stopwatch.StartNew(), AppConstants.DelayMs);
         }
@@ -982,11 +1000,7 @@ internal sealed class WorkflowEngine(
             ctx.Logger.Debug(
                 $"elapsed={timer.Elapsed.TotalSeconds:0.0}s limit={timeoutMs / 1000}s"
             );
-            await ctx.RestartGameAsync(
-                    "Find button stayed unavailable past timeout",
-                    cancellationToken
-                )
-                .ConfigureAwait(false);
+            await ctx.RestartGameAsync(timeoutMessage, cancellationToken).ConfigureAwait(false);
             return (null, 0);
         }
 

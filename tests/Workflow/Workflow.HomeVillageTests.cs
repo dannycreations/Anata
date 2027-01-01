@@ -21,7 +21,7 @@ public sealed class WorkflowHomeVillageTests
         homeVillage = new HomeVillageWorkflow(battleOptions);
         battleOptions.Attach(homeVillage);
 
-        ObstacleHandler.Register(harness.Engine);
+        new ObstacleHandler().Register(harness.Engine);
         battleOptions.Register(harness.Engine);
         EndBattleHandler.Register(harness.Engine);
         homeVillage.Register(harness.Engine);

@@ -54,11 +54,12 @@ internal static class WorkflowRunner
     )
     {
         var engine = new WorkflowEngine();
+        var obstacles = new ObstacleHandler();
         var chests = new ChestHandler();
         var network = new NetworkHandler();
         var battleOptions = new BattleOptionsHandler(new BattleOptionsState());
 
-        ObstacleHandler.Register(engine);
+        obstacles.Register(engine);
         chests.Register(engine);
         network.Register(engine);
         battleOptions.Register(engine);
@@ -85,6 +86,11 @@ internal static class WorkflowRunner
                 network.OnAbsent(logger);
             }
 
+            if (matched is not null && matched.Priority > WorkflowPriority.LiveReplay)
+            {
+                obstacles.OnLiveReplayAbsent(logger);
+            }
+
             if (matched is null)
             {
                 return ObstacleCheckOutcome.Cleared;
@@ -95,7 +101,7 @@ internal static class WorkflowRunner
                 return ObstacleCheckOutcome.Restart;
             }
 
-            if (matched.Priority == WorkflowPriority.Network)
+            if (matched.Priority is WorkflowPriority.Network or WorkflowPriority.LiveReplay)
             {
                 return ObstacleCheckOutcome.Waiting;
             }
@@ -177,6 +183,7 @@ internal static class WorkflowRunner
         var launcher = new BlueStacksLauncher(logger, config, device, resolution, configEditor);
 
         var engine = new WorkflowEngine();
+        var obstacles = new ObstacleHandler();
         var chests = new ChestHandler();
         var network = new NetworkHandler();
         var elixirCart = new ElixirCartHandler();
@@ -186,7 +193,7 @@ internal static class WorkflowRunner
         var builderBaseWorkflow = new BuilderBaseWorkflow();
         var village = new VillageHandler(elixirCart);
 
-        ObstacleHandler.Register(engine);
+        obstacles.Register(engine);
         chests.Register(engine);
         network.Register(engine);
         elixirCart.Register(engine);
@@ -218,7 +225,15 @@ internal static class WorkflowRunner
             onBaseSkipped: onBaseSkipped
         );
 
-        return await RunWithRecoveryAsync(ctx, engine, network, device, launcher, cancellationToken)
+        return await RunWithRecoveryAsync(
+                ctx,
+                engine,
+                network,
+                obstacles,
+                device,
+                launcher,
+                cancellationToken
+            )
             .ConfigureAwait(false);
     }
 
@@ -226,6 +241,7 @@ internal static class WorkflowRunner
         WorkflowContext ctx,
         WorkflowEngine engine,
         NetworkHandler network,
+        ObstacleHandler obstacles,
         AdbDevice device,
         BlueStacksLauncher launcher,
         CancellationToken cancellationToken
@@ -244,7 +260,7 @@ internal static class WorkflowRunner
                         return 1;
                     }
 
-                    await RunSessionAsync(ctx, engine, network, cancellationToken)
+                    await RunSessionAsync(ctx, engine, network, obstacles, cancellationToken)
                         .ConfigureAwait(false);
 
                     if (cancellationToken.IsCancellationRequested)
@@ -291,6 +307,7 @@ internal static class WorkflowRunner
         WorkflowContext ctx,
         WorkflowEngine engine,
         NetworkHandler network,
+        ObstacleHandler obstacles,
         CancellationToken cancellationToken
     )
     {
@@ -311,6 +328,11 @@ internal static class WorkflowRunner
             if (matched?.Priority != WorkflowPriority.Network)
             {
                 network.OnAbsent(ctx.Logger);
+            }
+
+            if (matched is not null && matched.Priority > WorkflowPriority.LiveReplay)
+            {
+                obstacles.OnLiveReplayAbsent(ctx.Logger);
             }
         }
 

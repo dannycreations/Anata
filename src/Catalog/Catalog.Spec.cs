@@ -591,12 +591,6 @@ internal static partial class ScreenCatalog
             new([new PixelPoint(423, 346, 0x9A4E00, 10), new PixelPoint(433, 352, 0x150B00, 19)]),
             new([new PixelPoint(420, 329, 0xFF8800, 10), new PixelPoint(438, 335, 0x2F1800, 31)]),
             new([new PixelPoint(417, 311, 0xF27900, 18), new PixelPoint(441, 317, 0x2C1600, 28)]),
-            new([
-                new PixelRectangle(408, 342, 40, 16, 0xFF7824, 32, 12),
-                new PixelRectangle(408, 374, 40, 18, 0xFF7824, 32, 25),
-                new PixelRectangle(398, 355, 16, 23, 0xFF7824, 32, 25),
-                new PixelRectangle(444, 355, 17, 23, 0xFF7824, 32, 20),
-            ]),
         ]
     );
 
@@ -635,6 +629,31 @@ internal static partial class ScreenCatalog
         Click: new(new Rectangle(620, 16, 2, 64))
     );
 
+    public static readonly VisionSpec LiveReplayScreen = new(
+        Pixels:
+        [
+            new([
+                new PixelPoint(710, 610, 0xFA5250, 10),
+                new PixelPoint(720, 623, 0xFF5151, 10),
+                new PixelPoint(833, 613, 0xF6514D, 13),
+                new PixelPoint(840, 624, 0xFA504F, 10),
+            ]),
+        ]
+    );
+
+    public static readonly VisionSpec LiveReplayEndScreen = new(
+        Pixels:
+        [
+            new([
+                new PixelPoint(48, 645, 0xFFD5A6, 15),
+                new PixelPoint(56, 658, 0x7CD9F0, 10),
+                new PixelPoint(69, 667, 0xC35C5B, 32),
+                new PixelPoint(69, 690, 0xFEFEFD, 10),
+            ]),
+        ],
+        Click: new(new Rectangle(18, 627, 90, 90))
+    );
+
     public static readonly VisionSpec WelcomeBackWindow = new(
         Pixels:
         [
@@ -670,6 +689,20 @@ internal static partial class ScreenCatalog
             ]),
         ],
         Click: new(new Rectangle(363, 517, 134, 36))
+    );
+
+    public static readonly VisionSpec GoldPassWindow = new(
+        Pixels:
+        [
+            new([
+                new PixelPoint(56, 217, 0x48C962, 10),
+                new PixelPoint(71, 229, 0xFFFFFF, 10),
+                new PixelPoint(102, 238, 0x3EC559, 20),
+                new PixelPoint(764, 519, 0xFFFFFF, 10),
+                new PixelPoint(770, 530, 0xF7F7F7, 10),
+            ]),
+        ],
+        Click: new(new Rectangle(776, 145, 25, 24))
     );
 
     public static readonly VisionSpec RaidWeekendWindow = new(
@@ -721,6 +754,34 @@ internal static partial class ScreenCatalog
         Click: new(new Rectangle(366, 486, 129, 46))
     );
 
+    public static readonly VisionSpec HoggyBankScreen = new(
+        Pixels:
+        [
+            new([
+                new PixelPoint(438, 155, 0xE16456, 16),
+                new PixelPoint(285, 508, 0x564C49, 29),
+                new PixelPoint(436, 456, 0x6F6265, 10),
+                new PixelPoint(436, 476, 0x594B4F, 10),
+                new PixelPoint(562, 562, 0x35242B, 10),
+            ]),
+        ],
+        Click: new(new Rectangle(385, 338, 84, 80), 0)
+    );
+
+    public static readonly VisionSpec HoggyBankRewardScreen = new(
+        Pixels:
+        [
+            new([
+                new PixelPoint(438, 155, 0x572520, 15),
+                new PixelPoint(285, 508, 0x292523, 16),
+                new PixelPoint(436, 456, 0x2C2727, 10),
+                new PixelPoint(436, 476, 0x241E20, 10),
+                new PixelPoint(562, 562, 0x150E12, 10),
+            ]),
+        ],
+        Click: new(new Rectangle(380, 567, 100, 37))
+    );
+
     public static readonly VisionSpec SnackPackScreen = new(
         Pixels:
         [
@@ -769,5 +830,33 @@ internal static partial class ScreenCatalog
             ]),
         ],
         Click: new(new Rectangle(380, 532, 115, 32))
+    );
+
+    public static readonly VisionSpec ClashOfCardScreen = new(
+        Pixels:
+        [
+            new([
+                new PixelPoint(49, 249, 0x4F2A2D, 16),
+                new PixelPoint(430, 34, 0x774526, 36),
+                new PixelPoint(411, 74, 0x512915, 36),
+                new PixelPoint(522, 709, 0xA77238, 36),
+                new PixelPoint(513, 722, 0x130806, 13),
+            ]),
+        ],
+        Click: new(new Rectangle(367, 268, 153, 177), 0)
+    );
+
+    public static readonly VisionSpec ClashOfCardRewardScreen = new(
+        Pixels:
+        [
+            new([
+                new PixelPoint(49, 249, 0x2B1718, 10),
+                new PixelPoint(430, 34, 0x392C1E, 10),
+                new PixelPoint(760, 37, 0x1D0A02, 10),
+                new PixelPoint(522, 709, 0x54391C, 22),
+                new PixelPoint(318, 721, 0x50351D, 10),
+            ]),
+        ],
+        Click: new(new Rectangle(389, 528, 116, 33))
     );
 }
