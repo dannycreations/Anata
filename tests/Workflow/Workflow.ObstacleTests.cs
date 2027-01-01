@@ -22,11 +22,12 @@ public sealed class WorkflowObstacleTests
         yield return ["ChatWindow", ScreenCatalog.ChatWindow];
         yield return ["RaidWeekendWindow", ScreenCatalog.RaidWeekendWindow];
         yield return ["LeagueOverviewWindow", ScreenCatalog.LeagueOverviewWindow];
+        yield return ["StarBonusWindow", ScreenCatalog.StarBonusWindow];
         yield return ["BBStarBonusWindow", ScreenCatalog.BBStarBonusWindow];
     }
 
     [Fact]
-    public async Task GemWindow_MatchesAtEarlyPriorityAndClicksTarget()
+    public async Task GemWindow_MatchesAtModalPriorityAndClicksTarget()
     {
         using var harness = new WorkflowTestHarness();
         new ObstacleHandler().Register(harness.Engine);
@@ -35,14 +36,14 @@ public sealed class WorkflowObstacleTests
 
         Assert.NotNull(matched);
         Assert.Equal("GemWindow", matched.Name);
-        Assert.Equal(WorkflowPriority.Early, matched.Priority);
+        Assert.Equal(WorkflowPriority.Modal, matched.Priority);
         Assert.Equal(0, delayMs);
         var tap = Assert.Single(harness.Taps);
         WorkflowTestHarness.AssertTappedClickTarget(ScreenCatalog.GemWindow.Click!, tap);
     }
 
     [Fact]
-    public void GemWindow_SecondPattern_MatchesAtEarlyPriority()
+    public void GemWindow_SecondPattern_MatchesAtModalPriority()
     {
         using var harness = new WorkflowTestHarness();
         new ObstacleHandler().Register(harness.Engine);
@@ -56,11 +57,11 @@ public sealed class WorkflowObstacleTests
 
         Assert.NotNull(matched);
         Assert.Equal("GemWindow", matched.Name);
-        Assert.Equal(WorkflowPriority.Early, matched.Priority);
+        Assert.Equal(WorkflowPriority.Modal, matched.Priority);
     }
 
     [Fact]
-    public void GemWindow_PreemptsAllOtherRules()
+    public void GemWindow_PreemptsLaterModalAndLowerPriorityRules_AndYieldsToFatalAndNetwork()
     {
         using var harness = new WorkflowTestHarness();
         new ObstacleHandler().Register(harness.Engine);
@@ -71,8 +72,6 @@ public sealed class WorkflowObstacleTests
         new VillageHandler(new ElixirCartHandler()).Register(harness.Engine);
 
         var matched = harness.Match(
-            ScreenCatalog.ErrorDialog,
-            ScreenCatalog.NetworkConnection,
             ScreenCatalog.BattleOptionsPopup,
             ScreenCatalog.SnackPackScreen,
             ScreenCatalog.WelcomeBackWindow,
@@ -86,7 +85,19 @@ public sealed class WorkflowObstacleTests
 
         Assert.NotNull(matched);
         Assert.Equal("GemWindow", matched.Name);
-        Assert.Equal(WorkflowPriority.Early, matched.Priority);
+        Assert.Equal(WorkflowPriority.Modal, matched.Priority);
+
+        var network = harness.Match(ScreenCatalog.NetworkConnection, ScreenCatalog.GemWindow);
+        Assert.Equal("NetworkConnection", network?.Name);
+        Assert.Equal(WorkflowPriority.Network, network?.Priority);
+
+        var fatal = harness.Match(
+            ScreenCatalog.ErrorDialog,
+            ScreenCatalog.NetworkConnection,
+            ScreenCatalog.GemWindow
+        );
+        Assert.Equal("ErrorDialog", fatal?.Name);
+        Assert.Equal(WorkflowPriority.Fatal, fatal?.Priority);
     }
 
     [Theory]

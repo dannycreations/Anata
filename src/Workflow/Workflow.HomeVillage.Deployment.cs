@@ -274,10 +274,26 @@ internal sealed partial class HomeVillageWorkflow
                 cancellationToken
             )
             .ConfigureAwait(false);
-        if (
-            !IsBattleAborted(ctx, battle, cancellationToken)
-            && battle.BattleOptions.MidBattleHandledCount > battle.RemainHandledCount
-        )
+        await DeployRemainingIfPopupHandledAsync(ctx, battle, cancellationToken)
+            .ConfigureAwait(false);
+
+        battle.FinishedRemainingCheck = true;
+        battle.AttackBar.ClearSelection();
+        ctx.Logger.Info("Finished deploying troops");
+    }
+
+    private async Task<bool> DeployRemainingIfPopupHandledAsync(
+        WorkflowContext ctx,
+        BattleSession battle,
+        CancellationToken cancellationToken
+    )
+    {
+        if (battle.BattleOptions.MidBattleHandledCount <= battle.RemainHandledCount)
+        {
+            return false;
+        }
+
+        if (!IsBattleAborted(ctx, battle, cancellationToken))
         {
             await DeployRemainingAsync(
                     ctx,
@@ -291,9 +307,7 @@ internal sealed partial class HomeVillageWorkflow
                 .ConfigureAwait(false);
         }
 
-        battle.FinishedRemainingCheck = true;
-        battle.AttackBar.ClearSelection();
-        ctx.Logger.Info("Finished deploying troops");
+        return true;
     }
 
     private async Task<bool> RefreshAttackBarIfNeededAsync(

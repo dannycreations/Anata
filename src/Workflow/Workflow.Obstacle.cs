@@ -6,12 +6,7 @@ namespace Anata.Workflow;
 
 internal sealed class ObstacleHandler
 {
-    private sealed record SimpleModalRule(
-        string Name,
-        VisionSpec Spec,
-        string LogMessage,
-        WorkflowPriority Priority = WorkflowPriority.Modal
-    );
+    private sealed record SimpleModalRule(string Name, VisionSpec Spec, string LogMessage);
 
     private static readonly SimpleModalRule[] FatalRules =
     [
@@ -25,12 +20,7 @@ internal sealed class ObstacleHandler
 
     private static readonly SimpleModalRule[] ModalRules =
     [
-        new(
-            nameof(ScreenCatalog.GemWindow),
-            ScreenCatalog.GemWindow,
-            "Closing gem window",
-            WorkflowPriority.Early
-        ),
+        new(nameof(ScreenCatalog.GemWindow), ScreenCatalog.GemWindow, "Closing gem window"),
         new(
             nameof(ScreenCatalog.WelcomeBackWindow),
             ScreenCatalog.WelcomeBackWindow,
@@ -61,6 +51,11 @@ internal sealed class ObstacleHandler
             nameof(ScreenCatalog.LeagueOverviewWindow),
             ScreenCatalog.LeagueOverviewWindow,
             "Closing League Overview results"
+        ),
+        new(
+            nameof(ScreenCatalog.StarBonusWindow),
+            ScreenCatalog.StarBonusWindow,
+            "Claiming Star Bonus reward"
         ),
         new(
             nameof(ScreenCatalog.BBStarBonusWindow),
@@ -94,7 +89,7 @@ internal sealed class ObstacleHandler
             engine.Register(
                 new(
                     rule.Name,
-                    rule.Priority,
+                    WorkflowPriority.Modal,
                     ctx => Vision.MatchPixels(ctx.Frame, rule.Spec),
                     async (ctx, ct) =>
                     {

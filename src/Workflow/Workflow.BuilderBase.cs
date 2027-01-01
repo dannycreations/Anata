@@ -60,7 +60,7 @@ internal sealed partial class BuilderBaseWorkflow
         engine.Register(
             new(
                 nameof(ScreenCatalog.BBSecondStage),
-                WorkflowPriority.Battle,
+                WorkflowPriority.Gameplay,
                 ctx =>
                     ctx.BuilderBase
                     && !ctx.SurrenderRequested
@@ -72,7 +72,7 @@ internal sealed partial class BuilderBaseWorkflow
         engine.Register(
             new(
                 nameof(ScreenCatalog.BBBattleScreen),
-                WorkflowPriority.Battle,
+                WorkflowPriority.Gameplay,
                 ctx =>
                     ctx.BuilderBase
                     && (
@@ -88,7 +88,7 @@ internal sealed partial class BuilderBaseWorkflow
         engine.Register(
             new(
                 nameof(ScreenCatalog.BBFindNowButton),
-                WorkflowPriority.Navigation,
+                WorkflowPriority.Gameplay,
                 ctx =>
                     ctx.BuilderBase
                     && !ctx.ReturningHomeAfterRun
@@ -99,7 +99,7 @@ internal sealed partial class BuilderBaseWorkflow
         engine.Register(
             new(
                 nameof(ScreenCatalog.BBFindNowButtonUnavailable),
-                WorkflowPriority.Navigation,
+                WorkflowPriority.Gameplay,
                 ctx =>
                     ctx.BuilderBase
                     && !ctx.ReturningHomeAfterRun

@@ -81,15 +81,7 @@ internal static class WorkflowRunner
             var (matched, delayMs) = await engine
                 .StepAsync(ctx, cancellationToken)
                 .ConfigureAwait(false);
-            if (matched?.Priority != WorkflowPriority.Network)
-            {
-                network.OnAbsent(logger);
-            }
-
-            if (matched is not null && matched.Priority > WorkflowPriority.LiveReplay)
-            {
-                obstacles.OnLiveReplayAbsent(logger);
-            }
+            NotifyRuleAbsent(matched, network, obstacles, logger);
 
             if (matched is null)
             {
@@ -188,8 +180,8 @@ internal static class WorkflowRunner
         var network = new NetworkHandler();
         var elixirCart = new ElixirCartHandler();
         var battleOptions = new BattleOptionsHandler(new BattleOptionsState());
-        var homeVillage = new HomeVillageWorkflow(battleOptions);
-        battleOptions.Attach(homeVillage);
+        var homeVillageWorkflow = new HomeVillageWorkflow(battleOptions);
+        battleOptions.Attach(homeVillageWorkflow);
         var builderBaseWorkflow = new BuilderBaseWorkflow();
         var village = new VillageHandler(elixirCart);
 
@@ -199,9 +191,12 @@ internal static class WorkflowRunner
         elixirCart.Register(engine);
         battleOptions.Register(engine);
         EndBattleHandler.Register(engine);
-        homeVillage.Register(engine);
+        // Register battle/navigation before village screens, and SearchingForOpponents last,
+        // because all gameplay rules share WorkflowPriority.Gameplay.
+        homeVillageWorkflow.Register(engine);
         builderBaseWorkflow.Register(engine);
         village.Register(engine);
+        homeVillageWorkflow.RegisterWaiting(engine);
 
         var ctx = new WorkflowContext(
             logger,
@@ -235,6 +230,24 @@ internal static class WorkflowRunner
                 cancellationToken
             )
             .ConfigureAwait(false);
+    }
+
+    private static void NotifyRuleAbsent(
+        ScreenRule? matched,
+        NetworkHandler network,
+        ObstacleHandler obstacles,
+        Logger logger
+    )
+    {
+        if (matched?.Priority != WorkflowPriority.Network)
+        {
+            network.OnAbsent(logger);
+        }
+
+        if (matched is not null && matched.Priority > WorkflowPriority.LiveReplay)
+        {
+            obstacles.OnLiveReplayAbsent(logger);
+        }
     }
 
     private static async Task<int> RunWithRecoveryAsync(
@@ -323,18 +336,8 @@ internal static class WorkflowRunner
         ctx.ReturningHomeComplete = false;
         ctx.TargetBuilderBase = ctx.BuilderBase;
 
-        void OnStepCompleted(ScreenRule? matched)
-        {
-            if (matched?.Priority != WorkflowPriority.Network)
-            {
-                network.OnAbsent(ctx.Logger);
-            }
-
-            if (matched is not null && matched.Priority > WorkflowPriority.LiveReplay)
-            {
-                obstacles.OnLiveReplayAbsent(ctx.Logger);
-            }
-        }
+        void OnStepCompleted(ScreenRule? matched) =>
+            NotifyRuleAbsent(matched, network, obstacles, ctx.Logger);
 
         try
         {

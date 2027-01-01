@@ -1,5 +1,4 @@
 using System.Diagnostics;
-using System.Drawing;
 using System.Globalization;
 using Anata.Catalog;
 using Anata.Core;
@@ -105,7 +104,7 @@ internal sealed class VillageHandler(ElixirCartHandler elixirCart)
         engine.Register(
             new(
                 nameof(ScreenCatalog.HomeVillageScreen),
-                WorkflowPriority.Village,
+                WorkflowPriority.Gameplay,
                 ctx =>
                     !Vision.MatchPixels(ctx.Frame, ScreenCatalog.EndBattleButton)
                     && Vision.MatchPixels(ctx.Frame, ScreenCatalog.HomeVillageScreen),
@@ -115,7 +114,7 @@ internal sealed class VillageHandler(ElixirCartHandler elixirCart)
         engine.Register(
             new(
                 nameof(ScreenCatalog.BuilderBaseScreen),
-                WorkflowPriority.Village,
+                WorkflowPriority.Gameplay,
                 ctx =>
                     !Vision.MatchPixels(ctx.Frame, ScreenCatalog.BBEndBattleButton)
                     && Vision.MatchPixels(ctx.Frame, ScreenCatalog.BuilderBaseScreen),

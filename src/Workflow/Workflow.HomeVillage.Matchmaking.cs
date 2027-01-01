@@ -24,12 +24,12 @@ internal sealed partial class HomeVillageWorkflow
     private long _lastWaitLogMs;
     private Stopwatch? _findUnavailableTimer;
 
-    private void RegisterMatchmaking(WorkflowEngine engine)
+    private void RegisterScouting(WorkflowEngine engine)
     {
         engine.Register(
             new(
                 "HomeVillageScouting",
-                WorkflowPriority.Battle,
+                WorkflowPriority.Gameplay,
                 ctx =>
                     !ctx.BuilderBase
                     && !_baseAccepted
@@ -39,20 +39,14 @@ internal sealed partial class HomeVillageWorkflow
                 HandleNextButtonScoutingAsync
             )
         );
-        engine.Register(
-            new(
-                nameof(ScreenCatalog.SearchingForOpponents),
-                WorkflowPriority.Waiting,
-                ctx =>
-                    !ctx.BuilderBase
-                    && Vision.MatchPixels(ctx.Frame, ScreenCatalog.SearchingForOpponents),
-                HandleSearchingForOpponentsAsync
-            )
-        );
+    }
+
+    private void RegisterMatchmakingNavigation(WorkflowEngine engine)
+    {
         engine.Register(
             new(
                 nameof(ScreenCatalog.ArmyAttackButton),
-                WorkflowPriority.Navigation,
+                WorkflowPriority.Gameplay,
                 ctx =>
                     !ctx.BuilderBase
                     && Vision.MatchPixels(ctx.Frame, ScreenCatalog.ArmyAttackButton),
@@ -62,7 +56,7 @@ internal sealed partial class HomeVillageWorkflow
         engine.Register(
             new(
                 nameof(ScreenCatalog.FindMatchButton),
-                WorkflowPriority.Navigation,
+                WorkflowPriority.Gameplay,
                 ctx =>
                     !ctx.BuilderBase
                     && Vision.MatchPixels(ctx.Frame, ScreenCatalog.FindMatchButton),
@@ -72,11 +66,25 @@ internal sealed partial class HomeVillageWorkflow
         engine.Register(
             new(
                 nameof(ScreenCatalog.FindMatchButtonUnavailable),
-                WorkflowPriority.Navigation,
+                WorkflowPriority.Gameplay,
                 ctx =>
                     !ctx.BuilderBase
                     && Vision.MatchPixels(ctx.Frame, ScreenCatalog.FindMatchButtonUnavailable),
                 HandleFindMatchUnavailableAsync
+            )
+        );
+    }
+
+    public void RegisterWaiting(WorkflowEngine engine)
+    {
+        engine.Register(
+            new(
+                nameof(ScreenCatalog.SearchingForOpponents),
+                WorkflowPriority.Gameplay,
+                ctx =>
+                    !ctx.BuilderBase
+                    && Vision.MatchPixels(ctx.Frame, ScreenCatalog.SearchingForOpponents),
+                HandleSearchingForOpponentsAsync
             )
         );
     }

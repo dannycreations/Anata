@@ -540,7 +540,7 @@ internal sealed class Vision : IDisposable
         foreach (var spec in templates)
         {
             cancellationToken.ThrowIfCancellationRequested();
-            if (!TryPrepareSearch(spec, frame, methodArea, out var searchArea, out var variants))
+            if (!TryPrepareSearch(spec, methodArea, out var searchArea, out var variants))
             {
                 continue;
             }
@@ -693,7 +693,6 @@ internal sealed class Vision : IDisposable
 
     private bool TryPrepareSearch(
         TemplateSpec spec,
-        ImageFrame frame,
         Rectangle methodArea,
         out Rectangle searchArea,
         out TemplateVariant[] variants

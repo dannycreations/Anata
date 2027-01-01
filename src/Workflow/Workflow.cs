@@ -8,7 +8,6 @@ namespace Anata.Workflow;
 
 internal enum WorkflowPriority
 {
-    Early = 0,
     Fatal = 10,
     Network = 20,
     Modal = 30,
@@ -16,10 +15,7 @@ internal enum WorkflowPriority
     LiveReplay = 45,
     PopUp = 50,
     EndBattle = 60,
-    Battle = 70,
-    Navigation = 80,
-    Village = 90,
-    Waiting = 100,
+    Gameplay = 70,
 }
 
 internal sealed record ScreenRule(
@@ -767,7 +763,7 @@ internal sealed class WorkflowEngine(
             {
                 delayMs = await HandleUnmatchedAsync(ctx, cancellationToken).ConfigureAwait(false);
             }
-            else if (matched.Priority is WorkflowPriority.Early or WorkflowPriority.Modal)
+            else if (matched.Priority == WorkflowPriority.Modal)
             {
                 ResetUnmatchedTimers();
                 _modalTimer ??= Stopwatch.StartNew();

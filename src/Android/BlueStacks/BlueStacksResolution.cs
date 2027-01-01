@@ -88,6 +88,31 @@ internal sealed class BlueStacksResolution(
             return true;
         }
 
+        bool TryGetOuterSize(
+            IntPtr targetHost,
+            int attempt,
+            out int outerWidth,
+            out int outerHeight
+        )
+        {
+            if (
+                BlueStacksWindow.TryGetSize(
+                    targetHost,
+                    client: false,
+                    out outerWidth,
+                    out outerHeight
+                )
+            )
+            {
+                return true;
+            }
+
+            logger.Debug(
+                $"Resize attempt={attempt + 1} getWindowRectFailed host=0x{targetHost:X} elapsed={timer.Elapsed.TotalSeconds:0.0}s/{AppConstants.TimeoutMs / 1000}s"
+            );
+            return false;
+        }
+
         async Task<bool> DelayOrTimeoutAsync()
         {
             if (timer.ElapsedMilliseconds >= AppConstants.TimeoutMs)
@@ -132,18 +157,8 @@ internal sealed class BlueStacksResolution(
                 return (width, height);
             }
 
-            if (
-                !BlueStacksWindow.TryGetSize(
-                    host,
-                    client: false,
-                    out var windowWidth,
-                    out var windowHeight
-                )
-            )
+            if (!TryGetOuterSize(host, attempt, out var windowWidth, out var windowHeight))
             {
-                logger.Debug(
-                    $"Resize attempt={attempt + 1} getWindowRectFailed host=0x{host:X} elapsed={timer.Elapsed.TotalSeconds:0.0}s/{AppConstants.TimeoutMs / 1000}s"
-                );
                 if (!await DelayOrTimeoutAsync().ConfigureAwait(false))
                 {
                     break;
@@ -181,18 +196,8 @@ internal sealed class BlueStacksResolution(
                         }
                     }
 
-                    if (
-                        !BlueStacksWindow.TryGetSize(
-                            host,
-                            client: false,
-                            out windowWidth,
-                            out windowHeight
-                        )
-                    )
+                    if (!TryGetOuterSize(host, attempt, out windowWidth, out windowHeight))
                     {
-                        logger.Debug(
-                            $"Resize attempt={attempt + 1} getWindowRectFailed host=0x{host:X} elapsed={timer.Elapsed.TotalSeconds:0.0}s/{AppConstants.TimeoutMs / 1000}s"
-                        );
                         if (!await DelayOrTimeoutAsync().ConfigureAwait(false))
                         {
                             break;

@@ -24,12 +24,6 @@ internal sealed class ChestHandler
     {
         RegisterReward(
             engine,
-            nameof(ScreenCatalog.StarBonusWindow),
-            ScreenCatalog.StarBonusWindow,
-            "Claiming Star Bonus reward"
-        );
-        RegisterReward(
-            engine,
             nameof(ScreenCatalog.SnackPackRewardScreen),
             ScreenCatalog.SnackPackRewardScreen,
             "Closing Snack Pack reward"

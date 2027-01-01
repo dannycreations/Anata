@@ -13,7 +13,7 @@ public sealed class WorkflowTests
     {
         using var harness = new WorkflowTestHarness();
         harness.Engine.Register(
-            new("Village", WorkflowPriority.Village, _ => true, (_, _) => Task.FromResult(0))
+            new("Gameplay", WorkflowPriority.Gameplay, _ => true, (_, _) => Task.FromResult(0))
         );
         harness.Engine.Register(
             new("Modal", WorkflowPriority.Modal, _ => true, (_, _) => Task.FromResult(0))
@@ -96,7 +96,7 @@ public sealed class WorkflowTests
         var steps = 0;
         harness.Engine.RegisterRestartReset(() => restartResets++);
         harness.Engine.Register(
-            new("Tick", WorkflowPriority.Village, _ => true, (_, _) => Task.FromResult(0))
+            new("Tick", WorkflowPriority.Gameplay, _ => true, (_, _) => Task.FromResult(0))
         );
         harness.State.Restart = true;
 
@@ -113,21 +113,16 @@ public sealed class WorkflowTests
     }
 
     [Fact]
-    public Task RunLoopAsync_EarlyTimeout_TriggersRestartReset() =>
-        AssertTimeoutResetsAsync(WorkflowPriority.Early);
-
-    [Fact]
-    public Task RunLoopAsync_ModalTimeout_TriggersRestartReset() =>
-        AssertTimeoutResetsAsync(WorkflowPriority.Modal);
-
-    private static async Task AssertTimeoutResetsAsync(WorkflowPriority priority)
+    public async Task RunLoopAsync_ModalTimeout_TriggersRestartReset()
     {
         using var harness = new WorkflowTestHarness();
         var engine = new WorkflowEngine(modalResetTimeoutMs: 40, modalRestartTimeoutMs: 5_000);
         var restartResets = 0;
         var ticks = 0;
         engine.RegisterRestartReset(() => restartResets++);
-        engine.Register(new("BlockingRule", priority, _ => true, (_, _) => Task.FromResult(15)));
+        engine.Register(
+            new("BlockingRule", WorkflowPriority.Modal, _ => true, (_, _) => Task.FromResult(15))
+        );
 
         await engine.RunLoopAsync(
             harness.Context,

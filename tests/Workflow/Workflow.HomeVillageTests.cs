@@ -24,8 +24,11 @@ public sealed class WorkflowHomeVillageTests
         new ObstacleHandler().Register(harness.Engine);
         battleOptions.Register(harness.Engine);
         EndBattleHandler.Register(harness.Engine);
+        // Register battle/navigation before village screens, and SearchingForOpponents last,
+        // because all gameplay rules share WorkflowPriority.Gameplay.
         homeVillage.Register(harness.Engine);
         new VillageHandler(new ElixirCartHandler()).Register(harness.Engine);
+        homeVillage.RegisterWaiting(harness.Engine);
     }
 
     [Fact]
@@ -83,18 +86,18 @@ public sealed class WorkflowHomeVillageTests
             ScreenCatalog.SearchingForOpponents
         );
         Assert.Equal("HomeVillageScreen", home?.Name);
-        Assert.Equal(WorkflowPriority.Village, home?.Priority);
+        Assert.Equal(WorkflowPriority.Gameplay, home?.Priority);
 
         var builderBase = harness.Match(
             ScreenCatalog.BuilderBaseScreen,
             ScreenCatalog.SearchingForOpponents
         );
         Assert.Equal("BuilderBaseScreen", builderBase?.Name);
-        Assert.Equal(WorkflowPriority.Village, builderBase?.Priority);
+        Assert.Equal(WorkflowPriority.Gameplay, builderBase?.Priority);
 
         var searching = harness.Match(ScreenCatalog.SearchingForOpponents);
         Assert.Equal("SearchingForOpponents", searching?.Name);
-        Assert.Equal(WorkflowPriority.Waiting, searching?.Priority);
+        Assert.Equal(WorkflowPriority.Gameplay, searching?.Priority);
     }
 
     [Fact]

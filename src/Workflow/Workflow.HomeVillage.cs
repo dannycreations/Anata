@@ -69,11 +69,11 @@ internal sealed partial class HomeVillageWorkflow(BattleOptionsHandler battleOpt
 
     public void Register(WorkflowEngine engine)
     {
-        RegisterMatchmaking(engine);
+        RegisterScouting(engine);
         engine.Register(
             new(
                 "HomeVillageBattle",
-                WorkflowPriority.Battle,
+                WorkflowPriority.Gameplay,
                 ctx =>
                     !ctx.BuilderBase
                     && (
@@ -83,6 +83,7 @@ internal sealed partial class HomeVillageWorkflow(BattleOptionsHandler battleOpt
                 HandleBattleTickAsync
             )
         );
+        RegisterMatchmakingNavigation(engine);
         engine.RegisterCycleReset(ResetBattle);
     }
 
@@ -407,18 +408,11 @@ internal sealed partial class HomeVillageWorkflow(BattleOptionsHandler battleOpt
             return 0;
         }
 
-        if (battle.BattleOptions.MidBattleHandledCount > battle.RemainHandledCount)
+        if (
+            await DeployRemainingIfPopupHandledAsync(ctx, battle, cancellationToken)
+                .ConfigureAwait(false)
+        )
         {
-            await DeployRemainingAsync(
-                    ctx,
-                    battle,
-                    battle.RemainAction,
-                    battle.RemainDropVectors,
-                    barJustRefreshed: battle.BattleOptions.LastHandledAtRefresh
-                        == battle.BattleOptions.MidBattleHandledCount,
-                    cancellationToken
-                )
-                .ConfigureAwait(false);
             monitor.LastTickMs = -AppConstants.Delay3Ms;
             return 0;
         }
