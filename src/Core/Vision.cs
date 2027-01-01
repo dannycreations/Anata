@@ -178,7 +178,10 @@ internal sealed class Vision : IDisposable
     private readonly bool _templatesLoaded;
     private readonly Func<CancellationToken, Task<ImageFrame>> _capture;
     private readonly Func<int, int, int, CancellationToken, Task>? _tap;
-    private readonly Dictionary<string, TemplateVariant> _variantByKey = new(
+    private readonly Dictionary<string, (string Key, string Path)> _templatePaths = new(
+        StringComparer.OrdinalIgnoreCase
+    );
+    private readonly Dictionary<string, TemplateVariant?> _variantByKey = new(
         StringComparer.OrdinalIgnoreCase
     );
     private readonly Dictionary<string, TemplateVariant[]> _resolvedByKey = new(
@@ -316,9 +319,10 @@ internal sealed class Vision : IDisposable
 
         foreach (var variant in _variantByKey.Values)
         {
-            variant.Template.Dispose();
+            variant?.Template.Dispose();
         }
 
+        _templatePaths.Clear();
         _variantByKey.Clear();
         _resolvedByKey.Clear();
         _templatesByPrefix.Clear();
@@ -728,7 +732,7 @@ internal sealed class Vision : IDisposable
         if (variants.Length == 0 && _warnedMissingTemplates.Add(spec.Key))
         {
             _logger?.Warn($"No loaded template matches '{spec.Key}'; check Assets/Templates");
-            _logger?.Debug($"loadedCount={_variantByKey.Count}");
+            _logger?.Debug($"loadedCount={_templatePaths.Count}");
         }
         return variants.Length > 0;
     }
@@ -753,6 +757,35 @@ internal sealed class Vision : IDisposable
         return null;
     }
 
+    private TemplateVariant? GetOrLoadVariant(string key)
+    {
+        if (_variantByKey.TryGetValue(key, out var cached))
+        {
+            return cached;
+        }
+
+        if (!_templatePaths.TryGetValue(key, out var entry))
+        {
+            return null;
+        }
+
+        var template = OpenCvSharp.Cv2.ImRead(entry.Path, OpenCvSharp.ImreadModes.Color);
+        if (template.Empty())
+        {
+            template.Dispose();
+            _variantByKey[entry.Key] = null;
+            _logger?.Warn(
+                $"Skipping unreadable or empty template '{Path.GetFileName(entry.Path)}'"
+            );
+            _logger?.Debug($"path='{entry.Path}'");
+            return null;
+        }
+
+        var variant = new TemplateVariant(entry.Key, template, ParseTemplateMinScore(entry.Key));
+        _variantByKey[entry.Key] = variant;
+        return variant;
+    }
+
     private TemplateVariant[] ResolveKey(string key)
     {
         EnsureTemplatesLoaded();
@@ -762,7 +795,7 @@ internal sealed class Vision : IDisposable
             return cached;
         }
 
-        if (_variantByKey.TryGetValue(key, out var exact))
+        if (GetOrLoadVariant(key) is { } exact)
         {
             TemplateVariant[] exactResult = [exact];
             _resolvedByKey[key] = exactResult;
@@ -771,11 +804,12 @@ internal sealed class Vision : IDisposable
 
         List<TemplateVariant> resolved = [];
         var suffixPrefix = key + "_";
-        foreach (var variant in _variantByKey.Values)
+        foreach (var templateKey in _templatePaths.Keys)
         {
             if (
-                variant.Key.StartsWith(suffixPrefix, StringComparison.OrdinalIgnoreCase)
-                && IsNumericSuffix(variant.Key.AsSpan(suffixPrefix.Length))
+                templateKey.StartsWith(suffixPrefix, StringComparison.OrdinalIgnoreCase)
+                && IsNumericSuffix(templateKey.AsSpan(suffixPrefix.Length))
+                && GetOrLoadVariant(templateKey) is { } variant
             )
             {
                 resolved.Add(variant);
@@ -1164,8 +1198,6 @@ internal sealed class Vision : IDisposable
             );
         }
 
-        var loadedCount = 0;
-        var skippedEmpty = 0;
         foreach (var path in Directory.EnumerateFiles(directory, "*", SearchOption.AllDirectories))
         {
             if (!IsTemplateExtension(Path.GetExtension(path.AsSpan())))
@@ -1174,32 +1206,15 @@ internal sealed class Vision : IDisposable
             }
 
             var key = Path.GetFileNameWithoutExtension(path);
-            if (_variantByKey.ContainsKey(key))
+            if (!_templatePaths.TryAdd(key, (key, path)))
             {
                 throw new InvalidOperationException(
                     $"Duplicate template name '{key}' found at '{path}' under '{directory}'; template names must be unique."
                 );
             }
-
-            var template = OpenCvSharp.Cv2.ImRead(path, OpenCvSharp.ImreadModes.Color);
-            if (template.Empty())
-            {
-                template.Dispose();
-                skippedEmpty++;
-                _logger?.Warn($"Skipping unreadable or empty template '{Path.GetFileName(path)}'");
-                _logger?.Debug($"path='{path}'");
-                continue;
-            }
-
-            var minScore = ParseTemplateMinScore(key);
-            var variant = new TemplateVariant(key, template, minScore);
-            _variantByKey[key] = variant;
-            loadedCount++;
         }
 
-        _logger?.Debug(
-            $"Templates loaded count={loadedCount} skipped={skippedEmpty} dir='{directory}'"
-        );
+        _logger?.Debug($"Templates indexed count={_templatePaths.Count} dir='{directory}'");
     }
 
     private static bool IsTemplateExtension(ReadOnlySpan<char> extension) =>
@@ -1230,16 +1245,18 @@ internal sealed class Vision : IDisposable
         if (!_templatesByPrefix.TryGetValue(prefix, out var entry))
         {
             var prefixWithSep = prefix + "_";
-            entry = _variantByKey
+            entry = _templatePaths
                 .Keys.Where(k => k.StartsWith(prefixWithSep, StringComparison.OrdinalIgnoreCase))
                 .OrderBy(k => k, StringComparer.OrdinalIgnoreCase)
-                .Select(key => new TemplateSpec(key))
+                .Select(GetOrLoadVariant)
+                .OfType<TemplateVariant>()
+                .Select(variant => new TemplateSpec(variant.Key))
                 .ToArray();
             _templatesByPrefix[prefix] = entry;
             if (entry.Length == 0 && _warnedMissingTemplates.Add($"prefix:{prefix}"))
             {
                 _logger?.Warn($"No loaded templates match prefix '{prefix}_'");
-                _logger?.Debug($"loadedCount={_variantByKey.Count}");
+                _logger?.Debug($"loadedCount={_templatePaths.Count}");
             }
         }
         return entry;

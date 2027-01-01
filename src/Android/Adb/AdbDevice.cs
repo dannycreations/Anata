@@ -482,7 +482,8 @@ internal sealed partial class AdbDevice : IDisposable
             );
         }
 
-        var pixels = new byte[width * height * 4];
+        // ReadFrameBytesAsync overwrites every byte or throws before returning.
+        var pixels = GC.AllocateUninitializedArray<byte>(width * height * 4);
         await ReadFrameBytesAsync(pixels, cancellationToken).ConfigureAwait(false);
         return new ImageFrame(pixels, width, height);
     }

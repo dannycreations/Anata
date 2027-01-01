@@ -136,6 +136,21 @@ internal static partial class ScreenCatalog
         new("BBElixirCartElixir"),
     ];
 
+    public static readonly BBSlotSpec BBMachineSlot = new("BattleMachine", 1, new(53, 680), 0);
+
+    public static readonly VisionSpec BBMachineDead = new(
+        Pixels: [new([new PixelRectangle(24, 639, 5, 1, 0xACACAC, 16, 4)])]
+    );
+
+    public static readonly VisionSpec BBMachineDeployed = new(
+        Pixels:
+        [
+            new([new PixelPoint(25, 612, 0x67E6FF, 10)]),
+            new([new PixelPoint(25, 612, 0xFF7FFF, 10)]),
+            BBMachineDead.Pixels![0],
+        ]
+    );
+
     public static readonly VisionSpec BBElixirCartWindow = new(
         Pixels:
         [
@@ -377,9 +392,7 @@ internal static partial class ScreenCatalog
     );
 
     public const int BattleOptionTileCount = 3;
-
     public const int BattleOptionFullRgb = 0xC53E3E;
-
     public const int BattleOptionColorTolerance = 20;
 
     private static readonly int[] BattleOptionThumbMarkerX = [264, 494, 724];
@@ -473,45 +486,19 @@ internal static partial class ScreenCatalog
         (627, 10, 0xFF, 15),
     ];
 
-    public static readonly BBSlotSpec BBMachineSlot = new("BattleMachine", 1, new(53, 680), 0);
-
-    public static readonly VisionSpec BBMachineDead = new(
-        Pixels: [new([new PixelRectangle(24, 639, 5, 1, 0xACACAC, 16, 4)])]
-    );
-
-    public static readonly VisionSpec BBMachineDeployed = new(
-        Pixels:
-        [
-            new([new PixelPoint(25, 612, 0x67E6FF, 10)]),
-            new([new PixelPoint(25, 612, 0xFF7FFF, 10)]),
-            BBMachineDead.Pixels![0],
-        ]
-    );
-
     private const int BBAbilityTroopGreyRgb = 0x707070;
-
     private const int BBAbilityUsedRgb = 0x212121;
-
     private const int BBAbilityHealthRgb = 0x4E5A3D;
-
     private const int BBAbilityColorTolerance = 10;
 
     public static (int Rgb, int Tolerance) BBBannerRemainingGreyColor => (0x7B7B7B, 10);
-
     public static (int Rgb, int Tolerance) BBBannerDeployedVioletColor => (0xCA49FF, 30);
-
     public static (int Rgb, int Tolerance) BBBannerDeployedDarkColor => (0x232323, 10);
-
     public static (int Rgb, int Tolerance) BBBannerVioletColor => (0xCA4AFF, 30);
-
     public static (int Rgb, int Tolerance) BBBannerVioletDarkColor => (0x12244B, 30);
-
     public static (int Rgb, int Tolerance) BBBannerVioletLightColor => (0xD77AFF, 30);
-
     public static (int Rgb, int Tolerance) BBBannerVioletDarkAltColor => (0x15274A, 30);
-
     public static (int Rgb, int Tolerance) BBBannerBlueRemainingColor => (0x4482FE, 30);
-
     public static (int Rgb, int Tolerance) BBBannerBlueColor => (0x3E7BFF, 30);
 
     public static readonly VisionSpec HomeVillageScreen = new(
@@ -645,7 +632,7 @@ internal static partial class ScreenCatalog
         Pixels:
         [
             new([
-                new PixelPoint(48, 645, 0xFFD5A6, 15),
+                new PixelPoint(432, 436, 0xFCB270, 20),
                 new PixelPoint(56, 658, 0x7CD9F0, 10),
                 new PixelPoint(69, 667, 0xC35C5B, 32),
                 new PixelPoint(69, 690, 0xFEFEFD, 10),

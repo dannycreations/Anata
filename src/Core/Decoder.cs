@@ -1,3 +1,4 @@
+using System.Buffers;
 using System.Buffers.Binary;
 using System.Numerics;
 using System.Text;
@@ -13,6 +14,9 @@ internal sealed class Decoder
     private readonly int modelHeight;
     private readonly string[] symbols;
     private readonly Layer[] layers;
+    private volatile AllowedCache? _lastAllowed;
+
+    private sealed record AllowedCache(string Allow, int[] Indices);
 
     private readonly record struct Tensor(int C, int H, int W, float[] Data);
 
@@ -74,44 +78,73 @@ internal sealed class Decoder
 
         int outW = checked((int)Math.Max(1L, ((long)width * modelHeight + height / 2) / height));
         var input = Resize(rgba, width, height, rowStride, outW, modelHeight);
-
-        cancellationToken.ThrowIfCancellationRequested();
-
-        var scores = Run(layers, input);
-        if (scores.C != symbols.Length || scores.H != 1)
+        float[]? toReturn = input.Data;
+        try
         {
-            throw new InvalidDataException(
-                $"Unexpected output shape ({scores.C}, {scores.H}, {scores.W}); expected ({symbols.Length}, 1, T)."
-            );
-        }
+            cancellationToken.ThrowIfCancellationRequested();
 
-        var allowed = allow is null ? null : BuildAllowed(allow);
-        int count = allowed?.Length ?? symbols.Length;
-        int frames = scores.W;
-        var sb = new StringBuilder();
-        int previous = 0;
-
-        for (int t = 0; t < frames; t++)
-        {
-            int best = allowed is null ? 0 : allowed[0];
-            float top = scores.Data[best * frames + t];
-            for (int k = 1; k < count; k++)
+            toReturn = null;
+            var scores = Run(layers, input);
+            toReturn = scores.Data;
+            if (scores.C != symbols.Length || scores.H != 1)
             {
-                int idx = allowed is null ? k : allowed[k];
-                float v = scores.Data[idx * frames + t];
-                if (v > top)
+                throw new InvalidDataException(
+                    $"Unexpected output shape ({scores.C}, {scores.H}, {scores.W}); expected ({symbols.Length}, 1, T)."
+                );
+            }
+
+            int[]? allowed = null;
+            if (allow is not null)
+            {
+                var cached = _lastAllowed;
+                if (
+                    cached is not null
+                    && string.Equals(cached.Allow, allow, StringComparison.Ordinal)
+                )
                 {
-                    top = v;
-                    best = idx;
+                    allowed = cached.Indices;
+                }
+                else
+                {
+                    allowed = BuildAllowed(allow);
+                    _lastAllowed = new AllowedCache(allow, allowed);
                 }
             }
 
-            if (best != 0 && best != previous)
-                sb.Append(symbols[best]);
-            previous = best;
-        }
+            int count = allowed?.Length ?? symbols.Length;
+            int frames = scores.W;
+            var sb = new StringBuilder();
+            int previous = 0;
 
-        return sb.ToString().Trim();
+            for (int t = 0; t < frames; t++)
+            {
+                int best = allowed is null ? 0 : allowed[0];
+                float top = scores.Data[best * frames + t];
+                for (int k = 1; k < count; k++)
+                {
+                    int idx = allowed is null ? k : allowed[k];
+                    float v = scores.Data[idx * frames + t];
+                    if (v > top)
+                    {
+                        top = v;
+                        best = idx;
+                    }
+                }
+
+                if (best != 0 && best != previous)
+                    sb.Append(symbols[best]);
+                previous = best;
+            }
+
+            return sb.ToString().Trim();
+        }
+        finally
+        {
+            if (toReturn is not null)
+            {
+                ArrayPool<float>.Shared.Return(toReturn);
+            }
+        }
     }
 
     private int[] BuildAllowed(string allow)
@@ -268,39 +301,58 @@ internal sealed class Decoder
     {
         var across = BuildResizeTaps(width, outW);
         var down = BuildResizeTaps(height, outH);
-        var tmp = new float[checked(height * outW)];
-        var dst = new float[checked(3 * outH * outW)];
-
-        for (int c = 0; c < 3; c++)
+        int tmpLength = checked(height * outW);
+        int dstLength = checked(3 * outH * outW);
+        var tmp = ArrayPool<float>.Shared.Rent(tmpLength);
+        var dst = ArrayPool<float>.Shared.Rent(dstLength);
+        try
         {
-            for (int y = 0; y < height; y++)
+            dst.AsSpan(0, dstLength).Clear();
+
+            for (int c = 0; c < 3; c++)
             {
-                int srcRow = y * rowStride + c;
-                int tmpRow = y * outW;
-                for (int x = 0; x < outW; x++)
+                for (int y = 0; y < height; y++)
                 {
-                    var tap = across[x];
+                    int srcRow = y * rowStride + c;
+                    int tmpRow = y * outW;
+                    for (int x = 0; x < outW; x++)
+                    {
+                        var tap = across[x];
+                        var weights = tap.Weights;
+                        int srcBase = srcRow + tap.Start * 4;
+                        float sum = 0f;
+                        for (int k = 0; k < weights.Length; k++)
+                            sum += weights[k] * rgba[srcBase + k * 4];
+                        tmp[tmpRow + x] = sum;
+                    }
+                }
+
+                int dstPlane = c * outH * outW;
+                for (int y = 0; y < outH; y++)
+                {
+                    var dstRow = dst.AsSpan(dstPlane + y * outW, outW);
+                    var tap = down[y];
                     var weights = tap.Weights;
-                    int srcBase = srcRow + tap.Start * 4;
-                    float sum = 0f;
                     for (int k = 0; k < weights.Length; k++)
-                        sum += weights[k] * rgba[srcBase + k * 4];
-                    tmp[tmpRow + x] = sum;
+                        AccumulateScaled(
+                            dstRow,
+                            tmp.AsSpan((tap.Start + k) * outW, outW),
+                            weights[k]
+                        );
                 }
             }
 
-            int dstPlane = c * outH * outW;
-            for (int y = 0; y < outH; y++)
-            {
-                var dstRow = dst.AsSpan(dstPlane + y * outW, outW);
-                var tap = down[y];
-                var weights = tap.Weights;
-                for (int k = 0; k < weights.Length; k++)
-                    AccumulateScaled(dstRow, tmp.AsSpan((tap.Start + k) * outW, outW), weights[k]);
-            }
+            return new Tensor(3, outH, outW, dst);
         }
-
-        return new Tensor(3, outH, outW, dst);
+        catch
+        {
+            ArrayPool<float>.Shared.Return(dst);
+            throw;
+        }
+        finally
+        {
+            ArrayPool<float>.Shared.Return(tmp);
+        }
     }
 
     private static FilterTap[] BuildResizeTaps(int inSize, int outSize)
@@ -336,46 +388,83 @@ internal sealed class Decoder
     private static Tensor Run(Layer[] layers, Tensor x)
     {
         Tensor? saved = null;
-        foreach (var layer in layers)
+        try
         {
-            if ((layer.Flags & FlagSave) != 0)
-                saved = x;
-
-            int inC = x.C;
-            int inH = x.H;
-            int inW = x.W;
-            if (layer.Cin != inC)
+            foreach (var layer in layers)
             {
-                throw new InvalidDataException(
-                    $"Convolution input channel mismatch: expected {layer.Cin}, got {inC}."
-                );
+                if ((layer.Flags & FlagSave) != 0)
+                {
+                    if (saved is { } previousSaved && !ReferenceEquals(previousSaved.Data, x.Data))
+                    {
+                        ArrayPool<float>.Shared.Return(previousSaved.Data);
+                    }
+                    saved = x;
+                }
+
+                var next = RunLayer(layer, x, saved);
+                var previous = x.Data;
+                x = next;
+                if (!ReferenceEquals(previous, saved?.Data))
+                {
+                    ArrayPool<float>.Shared.Return(previous);
+                }
             }
 
-            int numH = inH + 2 * layer.Ph - layer.Dh * (layer.Kh - 1) - 1;
-            int numW = inW + 2 * layer.Pw - layer.Dw * (layer.Kw - 1) - 1;
-            if (numH < 0 || numW < 0)
-                throw new InvalidDataException("Convolution produced non-positive dimensions.");
-
-            int outH = numH / layer.Sh + 1;
-            int outW = numW / layer.Sw + 1;
-            int inHW = inH * inW;
-            int outHW = outH * outW;
-            int cinPerGroup = layer.Cin / layer.Groups;
-            int coutPerGroup = layer.Cout / layer.Groups;
-            int kHW = layer.Kh * layer.Kw;
-            int perOut = cinPerGroup * kHW;
-
-            bool hasRelu = (layer.Flags & FlagRelu) != 0;
-            bool hasAdd = (layer.Flags & FlagAdd) != 0;
-            if (hasAdd)
+            return x;
+        }
+        catch
+        {
+            ArrayPool<float>.Shared.Return(x.Data);
+            throw;
+        }
+        finally
+        {
+            if (saved is { } finalSaved && !ReferenceEquals(finalSaved.Data, x.Data))
             {
-                if (saved is not { } s)
-                    throw new InvalidDataException("Invalid FOCR v2 residual op: no saved tensor.");
-                if (s.C != layer.Cout || s.H != outH || s.W != outW)
-                    throw new InvalidDataException("Residual add shape mismatch.");
+                ArrayPool<float>.Shared.Return(finalSaved.Data);
             }
+        }
+    }
 
-            var outData = new float[checked(layer.Cout * outHW)];
+    private static Tensor RunLayer(Layer layer, Tensor x, Tensor? saved)
+    {
+        int inC = x.C;
+        int inH = x.H;
+        int inW = x.W;
+        if (layer.Cin != inC)
+        {
+            throw new InvalidDataException(
+                $"Convolution input channel mismatch: expected {layer.Cin}, got {inC}."
+            );
+        }
+
+        int numH = inH + 2 * layer.Ph - layer.Dh * (layer.Kh - 1) - 1;
+        int numW = inW + 2 * layer.Pw - layer.Dw * (layer.Kw - 1) - 1;
+        if (numH < 0 || numW < 0)
+            throw new InvalidDataException("Convolution produced non-positive dimensions.");
+
+        int outH = numH / layer.Sh + 1;
+        int outW = numW / layer.Sw + 1;
+        int inHW = inH * inW;
+        int outHW = outH * outW;
+        int cinPerGroup = layer.Cin / layer.Groups;
+        int coutPerGroup = layer.Cout / layer.Groups;
+        int kHW = layer.Kh * layer.Kw;
+        int perOut = cinPerGroup * kHW;
+
+        bool hasRelu = (layer.Flags & FlagRelu) != 0;
+        bool hasAdd = (layer.Flags & FlagAdd) != 0;
+        if (hasAdd)
+        {
+            if (saved is not { } s)
+                throw new InvalidDataException("Invalid FOCR v2 residual op: no saved tensor.");
+            if (s.C != layer.Cout || s.H != outH || s.W != outW)
+                throw new InvalidDataException("Residual add shape mismatch.");
+        }
+
+        var outData = ArrayPool<float>.Shared.Rent(checked(layer.Cout * outHW));
+        try
+        {
             bool isPointwise =
                 layer.Kh == 1
                 && layer.Kw == 1
@@ -384,17 +473,16 @@ internal sealed class Decoder
                 && layer.Ph == 0
                 && layer.Pw == 0;
 
-            for (int c = 0; c < layer.Cout; c++)
+            if (isPointwise)
             {
-                int oPlane = c * outHW;
-                var oSpan = outData.AsSpan(oPlane, outHW);
-                oSpan.Fill(layer.Bias[c]);
-
-                int icFirst = (c / coutPerGroup) * cinPerGroup;
-                int wBase = c * perOut;
-
-                if (isPointwise)
+                for (int c = 0; c < layer.Cout; c++)
                 {
+                    int oPlane = c * outHW;
+                    var oSpan = outData.AsSpan(oPlane, outHW);
+                    oSpan.Fill(layer.Bias[c]);
+
+                    int icFirst = (c / coutPerGroup) * cinPerGroup;
+                    int wBase = c * perOut;
                     for (int i = 0; i < cinPerGroup; i++)
                     {
                         float w = layer.Weight[wBase + i];
@@ -402,36 +490,66 @@ internal sealed class Decoder
                             continue;
                         AccumulateScaled(oSpan, x.Data.AsSpan((icFirst + i) * inHW, inHW), w);
                     }
+
+                    if (hasRelu)
+                        ApplyRelu(oSpan);
+                    if (hasAdd)
+                        AddInPlace(oSpan, saved!.Value.Data.AsSpan(oPlane, outHW));
                 }
-                else
+            }
+            else
+            {
+                Span<int> ohStarts = layer.Kh <= 16 ? stackalloc int[layer.Kh] : new int[layer.Kh];
+                Span<int> ohEnds = layer.Kh <= 16 ? stackalloc int[layer.Kh] : new int[layer.Kh];
+                Span<int> owStarts = layer.Kw <= 16 ? stackalloc int[layer.Kw] : new int[layer.Kw];
+                Span<int> owEnds = layer.Kw <= 16 ? stackalloc int[layer.Kw] : new int[layer.Kw];
+
+                for (int ky = 0; ky < layer.Kh; ky++)
                 {
+                    int kyDh = ky * layer.Dh;
+                    int ohMinNum = layer.Ph - kyDh;
+                    ohStarts[ky] = ohMinNum > 0 ? (ohMinNum + layer.Sh - 1) / layer.Sh : 0;
+                    int ohMaxNum = inH - 1 + layer.Ph - kyDh;
+                    ohEnds[ky] = ohMaxNum < 0 ? 0 : Math.Min(outH, ohMaxNum / layer.Sh + 1);
+                }
+
+                for (int kx = 0; kx < layer.Kw; kx++)
+                {
+                    int kxDw = kx * layer.Dw;
+                    int owMinNum = layer.Pw - kxDw;
+                    owStarts[kx] = owMinNum > 0 ? (owMinNum + layer.Sw - 1) / layer.Sw : 0;
+                    int owMaxNum = inW - 1 + layer.Pw - kxDw;
+                    owEnds[kx] = owMaxNum < 0 ? 0 : Math.Min(outW, owMaxNum / layer.Sw + 1);
+                }
+
+                for (int c = 0; c < layer.Cout; c++)
+                {
+                    int oPlane = c * outHW;
+                    var oSpan = outData.AsSpan(oPlane, outHW);
+                    oSpan.Fill(layer.Bias[c]);
+
+                    int icFirst = (c / coutPerGroup) * cinPerGroup;
+                    int wBase = c * perOut;
                     for (int i = 0; i < cinPerGroup; i++)
                     {
                         int xPlane = (icFirst + i) * inHW;
                         int wi = wBase + i * kHW;
                         for (int ky = 0; ky < layer.Kh; ky++)
                         {
-                            int kyDh = ky * layer.Dh;
-                            int ohMinNum = layer.Ph - kyDh;
-                            int ohStart = ohMinNum > 0 ? (ohMinNum + layer.Sh - 1) / layer.Sh : 0;
-                            int ohMaxNum = inH - 1 + layer.Ph - kyDh;
-                            int ohEnd = ohMaxNum < 0 ? 0 : Math.Min(outH, ohMaxNum / layer.Sh + 1);
+                            int ohStart = ohStarts[ky];
+                            int ohEnd = ohEnds[ky];
                             if (ohStart >= ohEnd)
                                 continue;
 
+                            int kyDh = ky * layer.Dh;
                             for (int kx = 0; kx < layer.Kw; kx++)
                             {
                                 float w = layer.Weight[wi + ky * layer.Kw + kx];
                                 if (w == 0f)
                                     continue;
 
-                                int kxDw = kx * layer.Dw;
-                                int owMinNum = layer.Pw - kxDw;
-                                int owStart =
-                                    owMinNum > 0 ? (owMinNum + layer.Sw - 1) / layer.Sw : 0;
-                                int owMaxNum = inW - 1 + layer.Pw - kxDw;
-                                int owEnd =
-                                    owMaxNum < 0 ? 0 : Math.Min(outW, owMaxNum / layer.Sw + 1);
+                                int owStart = owStarts[kx];
+                                int owEnd = owEnds[kx];
                                 if (owStart >= owEnd)
                                     continue;
 
@@ -452,23 +570,26 @@ internal sealed class Decoder
                                     layer.Ph,
                                     layer.Pw,
                                     kyDh,
-                                    kxDw
+                                    kx * layer.Dw
                                 );
                             }
                         }
                     }
-                }
 
-                if (hasRelu)
-                    ApplyRelu(oSpan);
-                if (hasAdd)
-                    AddInPlace(oSpan, saved!.Value.Data.AsSpan(oPlane, outHW));
+                    if (hasRelu)
+                        ApplyRelu(oSpan);
+                    if (hasAdd)
+                        AddInPlace(oSpan, saved!.Value.Data.AsSpan(oPlane, outHW));
+                }
             }
 
-            x = new Tensor(layer.Cout, outH, outW, outData);
+            return new Tensor(layer.Cout, outH, outW, outData);
         }
-
-        return x;
+        catch
+        {
+            ArrayPool<float>.Shared.Return(outData);
+            throw;
+        }
     }
 
     private static void AccumulateTap(

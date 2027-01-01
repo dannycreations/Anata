@@ -9,6 +9,10 @@ internal sealed class LogView : TabPage
     private const int AppendTrimLength = 200_000;
     private const int AutoScrollBottomMarginLines = 2;
 
+    private readonly Lock _pendingGate = new();
+    private readonly Queue<string> _pendingLines = [];
+    private bool _flushPending;
+
     private readonly ToolTip _tips = new();
     private readonly LogController _controller;
     private readonly ComboBox _filterBox;
@@ -151,19 +155,60 @@ internal sealed class LogView : TabPage
 
     public void Detach() => _controller.Detach();
 
-    private void AppendToView(string line) =>
-        ClassicTheme.RunOnUiThread(this, () =>
-            ClassicTheme.AppendLogLine(
-                _logBox,
-                line,
-                maxLength: AppendMaxLength,
-                trimLength: AppendTrimLength,
-                scroll: ClassicTheme.IsScrolledToBottom(_logBox, AutoScrollBottomMarginLines)
-            )
+    private void AppendToView(string line)
+    {
+        lock (_pendingGate)
+        {
+            if (IsDisposed)
+            {
+                return;
+            }
+
+            _pendingLines.Enqueue(line);
+            if (_flushPending)
+            {
+                return;
+            }
+
+            _flushPending = true;
+        }
+
+        ClassicTheme.RunOnUiThread(this, FlushPendingLines);
+    }
+
+    private void FlushPendingLines()
+    {
+        string[] batch;
+        lock (_pendingGate)
+        {
+            _flushPending = false;
+            if (_pendingLines.Count == 0 || IsDisposed || _logBox.IsDisposed)
+            {
+                _pendingLines.Clear();
+                return;
+            }
+
+            batch = [.. _pendingLines];
+            _pendingLines.Clear();
+        }
+
+        var text = batch.Length == 1 ? batch[0] : string.Join(Environment.NewLine, batch);
+        ClassicTheme.AppendLogLine(
+            _logBox,
+            text,
+            maxLength: AppendMaxLength,
+            trimLength: AppendTrimLength,
+            scroll: ClassicTheme.IsScrolledToBottom(_logBox, AutoScrollBottomMarginLines)
         );
+    }
 
     private void SetLinesView(IReadOnlyList<string> lines)
     {
+        lock (_pendingGate)
+        {
+            _pendingLines.Clear();
+        }
+
         var text =
             lines.Count > 0
                 ? string.Join(Environment.NewLine, lines) + Environment.NewLine
@@ -231,18 +276,32 @@ internal sealed class LogView : TabPage
         return width > 0 ? width : AttackLogFormatter.MinWidth;
     }
 
-    private void ClearView() => ClassicTheme.RunOnUiThread(this, () =>
+    private void ClearView()
+    {
+        lock (_pendingGate)
+        {
+            _pendingLines.Clear();
+        }
+
+        ClassicTheme.RunOnUiThread(this, () =>
         {
             if (_logBox.TextLength > 0)
             {
                 _logBox.Clear();
             }
         });
+    }
 
     protected override void Dispose(bool disposing)
     {
         if (disposing)
         {
+            lock (_pendingGate)
+            {
+                _pendingLines.Clear();
+                _flushPending = false;
+            }
+
             _controller.Detach();
             _tips.Dispose();
         }
